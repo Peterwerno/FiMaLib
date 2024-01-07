@@ -143,22 +143,23 @@ public abstract class Node {
     /**
      * Optimizes a formula tree by pre-calculating fixed numbers/constant values
      * 
+     * @return the optimized variant of the node
      * @throws FormulaException
      * @throws FiMaLibCalcException 
      */
-    public void optimize() throws FormulaException, FiMaLibCalcException {
+    public Node optimize() throws FormulaException, FiMaLibCalcException {
+        if(this.isNumber()) {
+            Number number = this.calculate(null);
+            Constant constNode = new Constant(number);
+            return constNode;
+        }
+        
         for(int i=0; i<this.nodeCount; i++) {
             Node subNode = this.getNode(i);
-            if(subNode.isNumber()) {
-                Number number = subNode.calculate(null);
-                Constant constNode = new Constant(number);
-                
-                this.setNode(i, constNode);
-            }
-            else {
-                subNode.optimize();
-            }
+            this.setNode(i, subNode.optimize());
         }
+        
+        return this;
     }
     
     public abstract Number calculate(HashMap<String, Number> parameters) throws FiMaLibCalcException;
