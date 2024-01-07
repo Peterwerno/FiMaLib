@@ -21,8 +21,6 @@ package org.fimalib.calc.formula.functions;
 import java.text.NumberFormat;
 import org.fimalib.calc.formula.FormulaException;
 import org.fimalib.calc.formula.nodes.Node;
-import java.util.ArrayList;
-import java.util.HashMap;
 import org.fimalib.calc.formula.Formula;
 
 /**
@@ -35,6 +33,11 @@ public abstract class Function extends Node {
     String[] parameterNames;
     Node[] parameterNodes;
     
+    /**
+     * Creates a new instance of Function with number of sub-nodes given
+     * 
+     * @param numNodes (int) the number of sub-nodes
+     */
     public Function(int numNodes) {
         super(numNodes);
         
@@ -42,18 +45,21 @@ public abstract class Function extends Node {
         this.parameterNodes = new Node[numNodes];
     }
     
+    /**
+     * creates a new intance of Function
+     */
     public Function() {
         super(0);
     }
     
-    public void setParameterNode(int num, Node node) {
-        this.parameterNodes[num] = node;
-    }
-    
-    public Node getParameterNode(int num) {
-        return this.parameterNodes[num];
-    }
-    
+    /**
+     * Creates a new instance of Function with the parameter Names and Nodes
+     * given.
+     * 
+     * @param parameterNames (String[]) the parameter names
+     * @param parameterNodes (Node[]) the parameter nodes
+     * @throws FormulaException 
+     */
     public Function(String[] parameterNames, Node[] parameterNodes) throws FormulaException {
         super(parameterNames.length);
         
@@ -63,11 +69,45 @@ public abstract class Function extends Node {
         this.parameterNodes = parameterNodes;
     }
     
-    @Override
-    public void optimize() {
-        // Do nothing here
+    /**
+     * Sets a parameter Node
+     * 
+     * @param num (int) the node number
+     * @param node (Node) the node
+     */
+    public void setParameterNode(int num, Node node) {
+        this.parameterNodes[num] = node;
     }
     
+    /**
+     * Returns a parameter node
+     * 
+     * @param num (int) the node number
+     * @return the node (Node)
+     */
+    public Node getParameterNode(int num) {
+        return this.parameterNodes[num];
+    }
+    
+    /**
+     * Optimizes the function node.
+     * 
+     * @return the optimized node (Node)
+     */
+    @Override
+    public Node optimize() {
+        return this;
+    }
+    
+    /**
+     * Returns a pre-defined function defined by the fuction name with a given
+     * number format.
+     * 
+     * @param functionName (String) the function name
+     * @param format (NumberFormat) the number format
+     * @return the function node (Function)
+     * @throws FormulaException 
+     */
     public static Function getFunction(String functionName, NumberFormat format) throws FormulaException {
         if(functionName.startsWith("if(")) {
             Function ifFunc = new If();
@@ -90,10 +130,25 @@ public abstract class Function extends Node {
         return null;
     }
     
+    /**
+     * Parses a function's parameters
+     * 
+     * @param functionParameters (String) the string encoded parameters
+     * @param function (Function) the function node
+     * @throws FormulaException 
+     */
     public static void parseFunction(String functionParameters, Function function) throws FormulaException {
         parseFunction(functionParameters, function, NumberFormat.getInstance());
     }
     
+    /**
+     * Parses a function's parameters with given number formant
+     * 
+     * @param functionParameters (String) the string encoded parameters
+     * @param function (Function) the function node
+     * @param format (NumberFormat) the number format
+     * @throws FormulaException 
+     */
     public static void parseFunction(String functionParameters, Function function, NumberFormat format) throws FormulaException {
         if(functionParameters.startsWith("(") && functionParameters.endsWith(")")) {
             functionParameters = functionParameters.substring(1, functionParameters.length()-1);
@@ -147,8 +202,21 @@ public abstract class Function extends Node {
         if(paramCount < function.getMinimumParameters()) throw new FormulaException("Function " + function.getName() + " needs at least " + function.getMinimumParameters() + " parameters");
     }
     
+    /**
+     * Abstract method!! Must be implemented by subclasses of Function
+     * 
+     * Returns the number of parameters that must (at least) be provided
+     * 
+     * @return the minimumg parameter number (int)
+     */
     public abstract int getMinimumParameters();
     
+    /**
+     * Abstract method!! Must be implemented by subclasses of Function
+     * 
+     * Returns the maximum number of parameters that can be provided
+     * 
+     * @return the maximum parameter number (int)
+     */
     public abstract int getMaximumParameters();
-    
 }
