@@ -124,6 +124,23 @@ public abstract class Node {
     }
     
     /**
+     * Returns if the given node (including all the subnodes) is either a fixed
+     * number (see above) or a constant (i.e. not the running variable)
+     * 
+     * @param parameterName (String) the name of the running variable
+     * @return whether the node is constant or not (boolean)
+     * @throws FormulaException
+     */
+    public boolean isConstant(String parameterName) throws FormulaException {
+        int numNodes = this.getNodeCount();
+        for(int i=0; i<numNodes; i++) {
+            if(!this.getNode(i).isConstant(parameterName)) return false;
+        }
+        
+        return true;
+    }
+    
+    /**
      * Optimizes a formula tree by pre-calculating fixed numbers/constant values
      * 
      * @throws FormulaException

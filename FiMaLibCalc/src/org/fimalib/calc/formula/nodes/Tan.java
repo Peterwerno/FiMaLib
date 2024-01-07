@@ -72,7 +72,7 @@ public class Tan extends Node {
         Node subDer = this.subNodes[0].derive(parameterName);
         Double two = new Double(2.0);
         
-        if(subDer.isNumber()) {
+        if(subDer.isConstant(parameterName)) {
             try {
                 Number result = subDer.calculate(null);
                 Double one = new Double(1.0, result.getNumberFormat());

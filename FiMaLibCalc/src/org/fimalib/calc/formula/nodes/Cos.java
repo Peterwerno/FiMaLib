@@ -70,7 +70,7 @@ public class Cos extends Node {
     public Node derive(String parameterName) throws FormulaException {
         Node subDer = this.subNodes[0].derive(parameterName);
         
-        if(subDer.isNumber()) {
+        if(subDer.isConstant(parameterName)) {
             try {
                 Number result = subDer.calculate(null);
                 org.fimalib.calc.Double one = new org.fimalib.calc.Double(1.0, result.getNumberFormat());

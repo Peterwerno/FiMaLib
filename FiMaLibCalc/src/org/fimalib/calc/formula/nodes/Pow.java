@@ -76,7 +76,7 @@ public class Pow extends Node {
      */
     @Override
     public Node derive(String parameterName) throws FormulaException {
-        if(this.subNodes[1].isNumber()) {
+        if(this.subNodes[1].isConstant(parameterName)) {
             try {
                 Number calc = this.subNodes[1].calculate(null);
                 Number calc_1 = calc.sub(new Double(1.0, calc.getNumberFormat()));
@@ -86,6 +86,20 @@ public class Pow extends Node {
                     return new Mul(new Mul(new Constant(calc), this.subNodes[0].derive(parameterName)), this.subNodes[0].copy());
                 else 
                     return new Mul(new Mul(new Constant(calc), this.subNodes[0].derive(parameterName)), new Pow(this.subNodes[0].copy(), new Constant(calc_1)));
+            }
+            catch (FiMaLibCalcException ex) {
+                throw new FormulaException("Error when deriving Pow", ex);
+            }
+        }
+        else if(this.subNodes[0].isConstant(parameterName)) {
+            try {
+                Number calc = this.subNodes[0].calculate(null);
+                Number e = new Double(Math.E, calc.getNumberFormat());
+                
+                if(calc.equals(e))
+                    return new Mul(this.subNodes[1].derive(parameterName), this.copy());
+                else
+                    return new Mul(new Mul(new Ln(new Constant(calc)), this.subNodes[1].derive(parameterName)), this.copy());
             }
             catch (FiMaLibCalcException ex) {
                 throw new FormulaException("Error when deriving Pow", ex);

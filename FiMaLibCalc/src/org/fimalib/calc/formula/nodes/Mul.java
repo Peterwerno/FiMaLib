@@ -83,7 +83,7 @@ public class Mul extends Node {
         boolean lZero = false;
         boolean rZero = false;
         
-        if(lDerived.isNumber()) {
+        if(lDerived.isConstant(parameterName)) {
             try {
                 Number result = lDerived.calculate(null);
                 Double zero = new Double(0.0, result.getNumberFormat());
@@ -95,7 +95,7 @@ public class Mul extends Node {
             }
         }
         
-        if(rDerived.isNumber()) {
+        if(rDerived.isConstant(parameterName)) {
             try {
                 Number result = rDerived.calculate(null);
                 Double zero = new Double(0.0, result.getNumberFormat());
@@ -107,7 +107,7 @@ public class Mul extends Node {
             }
         }
         
-        if(this.subNodes[0].isNumber()) {
+        if(this.subNodes[0].isConstant(parameterName)) {
             try {
                 Number result = this.subNodes[0].calculate(null);
                 Double zero = new Double(0.0, result.getNumberFormat());

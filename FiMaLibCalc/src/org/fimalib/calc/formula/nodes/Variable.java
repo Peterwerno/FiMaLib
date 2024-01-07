@@ -120,4 +120,15 @@ public class Variable extends Node {
     public boolean isNumber() {
         return false;
     }
+    
+    /**
+     * Returns if this node is a constant
+     * 
+     * @param parameterName (String) name of the running (non constant) variable
+     * @return if node is constant (boolean)
+     */
+    @Override
+    public boolean isConstant(String parameterName) {
+        return !this.name.equals(parameterName);
+    }
 }
