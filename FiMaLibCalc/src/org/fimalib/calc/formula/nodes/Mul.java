@@ -140,6 +140,41 @@ public class Mul extends Node {
     }
 
     /**
+     * Optimizes the Add node (i.e. check if there is any addition of zero)
+     * 
+     * @return
+     * @throws FormulaException
+     * @throws FiMaLibCalcException 
+     */
+    @Override
+    public Node optimize() throws FormulaException, FiMaLibCalcException {
+        if(this.subNodes[0].isNumber()) {
+            Number value = this.subNodes[0].calculate(null);
+            Double zero = new Double(0.0, value.getNumberFormat());
+            Double one = new Double(1.0, value.getNumberFormat());
+            
+            if(value.equals(zero))
+                return new Constant(zero);
+            
+            if(value.equals(one))
+                return this.subNodes[1].optimize();
+        }
+        if(this.subNodes[1].isNumber()) {
+            Number value = this.subNodes[1].calculate(null);
+            Double zero = new Double(0.0, value.getNumberFormat());
+            Double one = new Double(1.0, value.getNumberFormat());
+            
+            if(value.equals(zero))
+                return new Constant(zero);
+            
+            if(value.equals(one))
+                return this.subNodes[0].optimize();
+        }
+        
+        return super.optimize();
+    }
+    
+    /**
      * Creates a copy of this node
      * 
      * @return the copy (Node)

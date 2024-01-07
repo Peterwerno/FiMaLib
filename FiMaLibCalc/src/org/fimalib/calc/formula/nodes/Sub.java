@@ -19,7 +19,9 @@
 package org.fimalib.calc.formula.nodes;
 
 import java.util.HashMap;
+import org.fimalib.calc.Double;
 import org.fimalib.calc.FiMaLibCalcException;
+import org.fimalib.calc.Number;
 import org.fimalib.calc.formula.FormulaException;
 
 /**
@@ -57,9 +59,9 @@ public class Sub extends Node {
      * @throws FiMaLibCalcException 
      */
     @Override
-    public org.fimalib.calc.Number calculate(HashMap<String, org.fimalib.calc.Number> parameters) throws FiMaLibCalcException {
-        org.fimalib.calc.Number lVal = this.subNodes[0].calculate(parameters);
-        org.fimalib.calc.Number rVal = this.subNodes[1].calculate(parameters);
+    public Number calculate(HashMap<String, Number> parameters) throws FiMaLibCalcException {
+        Number lVal = this.subNodes[0].calculate(parameters);
+        Number rVal = this.subNodes[1].calculate(parameters);
         
         return lVal.sub(rVal);
     }
@@ -88,6 +90,33 @@ public class Sub extends Node {
         return new Sub(this.subNodes[0].integrate(parameterName), this.subNodes[1].integrate(parameterName));
     }
 
+    /**
+     * Optimizes the Add node (i.e. check if there is any addition of zero)
+     * 
+     * @return
+     * @throws FormulaException
+     * @throws FiMaLibCalcException 
+     */
+    @Override
+    public Node optimize() throws FormulaException, FiMaLibCalcException {
+        if(this.subNodes[0].isNumber()) {
+            Number value = this.subNodes[0].calculate(null);
+            Double zero = new Double(0.0, value.getNumberFormat());
+            
+            if(value.equals(zero))
+                return new Neg(this.subNodes[1].optimize());
+        }
+        if(this.subNodes[1].isNumber()) {
+            Number value = this.subNodes[1].calculate(null);
+            Double zero = new Double(0.0, value.getNumberFormat());
+            
+            if(value.equals(zero))
+                return this.subNodes[0].optimize();
+        }
+        
+        return super.optimize();
+    }
+    
     /**
      * Creates a copy of this node
      * 
