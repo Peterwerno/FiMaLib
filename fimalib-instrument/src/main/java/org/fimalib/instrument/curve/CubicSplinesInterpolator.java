@@ -18,8 +18,8 @@
  */
 package org.fimalib.instrument.curve;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Date;
 import org.fimalib.calc.cal.daycount.DaycountConvention;
 import org.fimalib.calc.cal.daycount.DaycountException;
 import org.fimalib.calc.matrix.LESSolver2;
@@ -61,6 +61,10 @@ public class CubicSplinesInterpolator extends LinearCurveInterpolatorExtrapolato
         public double calculate(double x) {
             return a*x*x*x + b*x*x + c*x + d;
         }
+        
+        public double slope(double x) {
+            return 3.0*a*x*x + 2.0*b*x + c;
+        }
     }
     
     ArrayList<CubePolynomial> splines = new ArrayList<>();
@@ -70,8 +74,11 @@ public class CubicSplinesInterpolator extends LinearCurveInterpolatorExtrapolato
     }
     
     @Override
-    public void initialize(Date tradeDate, ArrayList<TermRate> pillars) throws CurveInterpolationException, DaycountException {
+    public void initialize(LocalDate tradeDate, ArrayList<TermRate> pillars) throws CurveInterpolationException, DaycountException {
         super.initialize(tradeDate, pillars);
+        
+        if(this.sortedPillars.size() < 2) throw new CurveInterpolationException("Cubic splines need at least two pillars");
+        this.splines.clear();
         
         // SPLINE ALGORITHM:
         //
@@ -79,7 +86,7 @@ public class CubicSplinesInterpolator extends LinearCurveInterpolatorExtrapolato
         // there are n-1 splines 0<=i<n-1
         // there are 4*(n-1) variables to solve, so 4*(n-1) equations are needed
         //
-        // t(x) = settlement Date of rate x, 0<=x<n
+        // t(x) = settlement date of rate x, 0<=x<n
         // r(x) = rate value of rate x, 0<=x<n
         // fi(x) = spline between rate x and x+1 (0<=x<n-1)
         //
@@ -125,12 +132,10 @@ public class CubicSplinesInterpolator extends LinearCurveInterpolatorExtrapolato
         }
         
         // 3.)
-        double lastDateDiff = 0.0;
         for(int i=0; i<this.sortedPillars.size()-2; i++) {
             TermRate rateLeft = this.sortedPillars.get(i);
             TermRate rateRight = this.sortedPillars.get(i+1);
             double dateDiff = this.daycountConvention.getNumerator(rateLeft.getSettlementDate(), rateRight.getSettlementDate());
-            lastDateDiff = dateDiff;
             
             // fi'(t(i+1)) = fi+1'(t(i+1))
             // fi'(dateDiff) = fi+1'(0)
@@ -170,6 +175,9 @@ public class CubicSplinesInterpolator extends LinearCurveInterpolatorExtrapolato
         // 5.) f0''(0) = 0
         parameters[2*(this.sortedPillars.size()-1) + 2*(this.sortedPillars.size()-2)][1] = 2.0;
         // 6.) fn-2''(t(n-1)) = 0
+        double lastDateDiff = this.daycountConvention.getNumerator(
+                this.sortedPillars.get(this.sortedPillars.size()-2).getSettlementDate(), 
+                this.sortedPillars.get(this.sortedPillars.size()-1).getSettlementDate());
         parameters[2*(this.sortedPillars.size()-1) + 2*(this.sortedPillars.size()-2)+1][(this.sortedPillars.size()-2)*4] = 6.0 * lastDateDiff;
         parameters[2*(this.sortedPillars.size()-1) + 2*(this.sortedPillars.size()-2)+1][(this.sortedPillars.size()-2)*4+1] = 2.0;
         
@@ -196,10 +204,10 @@ public class CubicSplinesInterpolator extends LinearCurveInterpolatorExtrapolato
     }
     
     @Override
-    public TermRate interpolate(Date settlementDate) throws CurveInterpolationException, DaycountException {
+    public TermRate interpolate(LocalDate settlementDate) throws CurveInterpolationException, DaycountException {
         int count = -1;
         for(TermRate rate : this.sortedPillars) {
-            if(rate.getSettlementDate().after(settlementDate)) {
+            if(rate.getSettlementDate().isAfter(settlementDate)) {
                 break;
             }
             count++;
@@ -231,16 +239,20 @@ public class CubicSplinesInterpolator extends LinearCurveInterpolatorExtrapolato
         if(count >= this.splines.size()) count = this.splines.size()-1;
         
         TermRate lastRate = this.sortedPillars.get(this.sortedPillars.size()-1);
-        if(lastRate.getSettlementDate().before(settlementDate)) {
+        if(lastRate.getSettlementDate().isBefore(settlementDate)) {
             switch (this.extrapolationType) {
                 case LinearCurveInterpolatorExtrapolator.EXTRAPOLATE_CONSTANT:
                     TermRate retVal = new TermRate(lastRate.getRate(), lastRate.getTradeDate(), settlementDate);
                     return retVal;
                     
                 case LinearCurveInterpolatorExtrapolator.EXTRAPOLATE_LINEAR:
+                    // tangent of the last spline at the last pillar
                     CubePolynomial rightPoly = this.splines.get(this.splines.size()-1);
-                    linearExt = new CubePolynomial(0.0, 0.0, rightPoly.c, rightPoly.d);
-                    // TODO: Code this
+                    double lastX = this.daycountConvention.getNumerator(
+                            this.sortedPillars.get(this.sortedPillars.size()-2).getSettlementDate(), 
+                            lastRate.getSettlementDate());
+                    double slope = rightPoly.slope(lastX);
+                    linearExt = new CubePolynomial(0.0, 0.0, slope, lastRate.getRate() - slope*lastX);
                     break;
                     
                 case LinearCurveInterpolatorExtrapolator.EXTRAPOLATE_OTHER:
@@ -254,7 +266,7 @@ public class CubicSplinesInterpolator extends LinearCurveInterpolatorExtrapolato
         
         double xValue = 0.0;
         
-        if(rateBefore.getSettlementDate().after(settlementDate))
+        if(rateBefore.getSettlementDate().isAfter(settlementDate))
             xValue = -this.daycountConvention.getNumerator(settlementDate, rateBefore.getSettlementDate());
         else
             xValue = this.daycountConvention.getNumerator(rateBefore.getSettlementDate(), settlementDate);

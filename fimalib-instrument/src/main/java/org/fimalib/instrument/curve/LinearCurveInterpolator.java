@@ -18,8 +18,8 @@
  */
 package org.fimalib.instrument.curve;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Date;
 import org.fimalib.calc.cal.daycount.DaycountConvention;
 import org.fimalib.calc.cal.daycount.DaycountException;
 import org.fimalib.instrument.TermRate;
@@ -32,7 +32,7 @@ import org.fimalib.instrument.TermRate;
  */
 public class LinearCurveInterpolator implements CurveInterpolator {
     protected ArrayList<TermRate> pillars;
-    protected Date tradeDate;
+    protected LocalDate tradeDate;
     protected DaycountConvention daycountConvention;
     
     public LinearCurveInterpolator(DaycountConvention daycountConvention) {
@@ -40,7 +40,7 @@ public class LinearCurveInterpolator implements CurveInterpolator {
     }
     
     @Override
-    public void initialize(Date tradeDate, ArrayList<TermRate> pillars) throws CurveInterpolationException, DaycountException {
+    public void initialize(LocalDate tradeDate, ArrayList<TermRate> pillars) throws CurveInterpolationException, DaycountException {
         this.tradeDate = tradeDate;
         this.pillars = pillars;
         
@@ -48,7 +48,7 @@ public class LinearCurveInterpolator implements CurveInterpolator {
     }
 
     @Override
-    public TermRate interpolate(Date settlementDate) throws CurveInterpolationException, DaycountException {
+    public TermRate interpolate(LocalDate settlementDate) throws CurveInterpolationException, DaycountException {
         TermRate rateBefore = null;
         TermRate rateAfter = null;
         
@@ -62,7 +62,7 @@ public class LinearCurveInterpolator implements CurveInterpolator {
                 if(rateBefore == null)
                     rateBefore = rate;
                 else {
-                    if(rate.getSettlementDate().after(rateBefore.getSettlementDate()))
+                    if(rate.getSettlementDate().isAfter(rateBefore.getSettlementDate()))
                         rateBefore = rate;
                 }
             }
@@ -70,7 +70,7 @@ public class LinearCurveInterpolator implements CurveInterpolator {
                 if(rateAfter == null)
                     rateAfter = rate;
                 else {
-                    if(rate.getSettlementDate().before(rateAfter.getSettlementDate()))
+                    if(rate.getSettlementDate().isBefore(rateAfter.getSettlementDate()))
                         rateAfter = rate;
                 }
             }
@@ -100,11 +100,11 @@ public class LinearCurveInterpolator implements CurveInterpolator {
         }
     }
     
-    protected TermRate extrapolateBefore(TermRate rateAfter, Date settlementDate) throws CurveInterpolationException, DaycountException {
+    protected TermRate extrapolateBefore(TermRate rateAfter, LocalDate settlementDate) throws CurveInterpolationException, DaycountException {
         return rateAfter;
     }
     
-    protected TermRate extrapolateAfter(TermRate rateBefore, Date settlementDate) throws CurveInterpolationException, DaycountException {
+    protected TermRate extrapolateAfter(TermRate rateBefore, LocalDate settlementDate) throws CurveInterpolationException, DaycountException {
         return rateBefore;
     }
 }

@@ -18,8 +18,9 @@
  */
 package org.fimalib.instrument.curve;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Date;
+import java.util.Comparator;
 import org.fimalib.calc.cal.daycount.DaycountConvention;
 import org.fimalib.calc.cal.daycount.DaycountException;
 import org.fimalib.instrument.TermRate;
@@ -66,26 +67,13 @@ public class LinearCurveInterpolatorExtrapolator extends LinearCurveInterpolator
     }
     
     @Override
-    public void initialize(Date tradeDate, ArrayList<TermRate> pillars) throws CurveInterpolationException, DaycountException {
+    public void initialize(LocalDate tradeDate, ArrayList<TermRate> pillars) throws CurveInterpolationException, DaycountException {
         super.initialize(tradeDate, pillars);
-        ArrayList<TermRate> sortedList = new ArrayList<>();
-        
+        ArrayList<TermRate> sortedList = new ArrayList<>(pillars);
+        sortedList.sort(Comparator.comparing(TermRate::getSettlementDate));
         
         // Find first and last two items
-        int size = pillars.size();
-        for(TermRate rate : pillars) sortedList.add(rate);
-        
-        for(int i=0; i<size-1; i++) {
-            TermRate rate1 = sortedList.get(i);
-            for(int j=i+1; j<size; j++) {
-                TermRate rate2 = sortedList.get(j);
-                
-                if(rate2.getSettlementDate().before(rate1.getSettlementDate())) {
-                    sortedList.set(i, rate2);
-                    sortedList.set(j, rate1);
-                }
-            }
-        }
+        int size = sortedList.size();
         
         if(size >= 2) {
             TermRate termRate1 = sortedList.get(0);
@@ -109,7 +97,7 @@ public class LinearCurveInterpolatorExtrapolator extends LinearCurveInterpolator
 
     
     @Override
-    protected TermRate extrapolateBefore(TermRate rateAfter, Date settlementDate) throws CurveInterpolationException, DaycountException {
+    protected TermRate extrapolateBefore(TermRate rateAfter, LocalDate settlementDate) throws CurveInterpolationException, DaycountException {
         TermRate termRate1;
         
         switch (this.extrapolationType) {
@@ -130,20 +118,32 @@ public class LinearCurveInterpolatorExtrapolator extends LinearCurveInterpolator
                 
                 return new TermRate(newRate, termRate1.getTradeDate(), settlementDate);
                 
-            case EXTRAPOLATE_LINEAR_STUB:
-                // TODO: Code this
-                
-            case EXTRAPOLATE_EXPONENTIAL:
-                // TODO: Code this
             default:
-                throw new AssertionError("Extrapolation type undefined");
+                // TODO: EXTRAPOLATE_LINEAR_STUB and EXTRAPOLATE_EXPONENTIAL
+                throw new CurveInterpolationException("Extrapolation type not supported: " + this.extrapolationType);
         }
     }
     
     @Override
-    protected TermRate extrapolateAfter(TermRate rateBefore, Date settlementDate) throws CurveInterpolationException, DaycountException {
-        return rateBefore;
+    protected TermRate extrapolateAfter(TermRate rateBefore, LocalDate settlementDate) throws CurveInterpolationException, DaycountException {
+        switch (this.extrapolationType) {
+            case EXTRAPOLATE_NONE:
+                throw new CurveInterpolationException("Cannot Extrapolate rate");
+                
+            case EXTRAPOLATE_CONSTANT:
+                return super.extrapolateAfter(rateBefore, settlementDate);
+                
+            case EXTRAPOLATE_LINEAR:
+                if(this.sortedPillars.size() < 2)
+                    return super.extrapolateAfter(rateBefore, settlementDate);
+                
+                double daysAfterLast = daycountConvention.getNumerator(rateBefore.getSettlementDate(), settlementDate);
+                double newRate = ratel2 + ((ratel2-ratel1) * daysAfterLast / this.daysBetweenLastTwo);
+                
+                return new TermRate(newRate, rateBefore.getTradeDate(), settlementDate);
+                
+            default:
+                throw new CurveInterpolationException("Extrapolation type not supported: " + this.extrapolationType);
+        }
     }
-    
-    
 }

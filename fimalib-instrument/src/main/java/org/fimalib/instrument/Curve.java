@@ -18,8 +18,8 @@
  */
 package org.fimalib.instrument;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Date;
 import org.fimalib.calc.cal.daycount.DaycountException;
 import org.fimalib.instrument.curve.CurveInterpolationException;
 import org.fimalib.instrument.curve.CurveInterpolator;
@@ -33,16 +33,18 @@ import org.fimalib.instrument.curve.CurveInterpolator;
  */
 public class Curve extends Instrument {
     ArrayList<TermRate> pillars;
-    Date tradeDate;
+    LocalDate tradeDate;
     CurveInterpolator interpolator;
     
-    public Curve(ArrayList<TermRate> pillars, Date tradeDate, CurveInterpolator interpolator) {
+    public Curve(ArrayList<TermRate> pillars, LocalDate tradeDate, CurveInterpolator interpolator) throws CurveInterpolationException, DaycountException {
         this.pillars = pillars;
         this.tradeDate = tradeDate;
         this.interpolator = interpolator;
+        
+        interpolator.initialize(tradeDate, pillars);
     }
     
-    public Rate interpolateRate(Date forwardDate) throws CurveInterpolationException, DaycountException {
+    public Rate interpolateRate(LocalDate forwardDate) throws CurveInterpolationException, DaycountException {
         return interpolator.interpolate(forwardDate);
     }
 }

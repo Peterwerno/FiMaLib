@@ -18,7 +18,7 @@
  */
 package org.fimalib.instrument;
 
-import java.util.Date;
+import java.time.LocalDate;
 
 /**
  * The TermDate class implements a certain kind of rate that has a trade- and
@@ -27,21 +27,21 @@ import java.util.Date;
  * @author Peter Werno
  */
 public class TermRate extends Rate {
-    Date tradeDate;
-    Date settlementDate;
+    LocalDate tradeDate;
+    LocalDate settlementDate;
     
-    public TermRate(double rate, Date tradeDate, Date settlementDate) {
+    public TermRate(double rate, LocalDate tradeDate, LocalDate settlementDate) {
         super(rate);
         
         this.tradeDate = tradeDate;
         this.settlementDate = settlementDate;
     }
 
-    public Date getTradeDate() {
+    public LocalDate getTradeDate() {
         return tradeDate;
     }
 
-    public Date getSettlementDate() {
+    public LocalDate getSettlementDate() {
         return settlementDate;
     }
 }

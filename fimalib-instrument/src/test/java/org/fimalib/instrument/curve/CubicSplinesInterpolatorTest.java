@@ -18,9 +18,8 @@
  */
 package org.fimalib.instrument.curve;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Calendar;
-import java.util.Date;
 import org.fimalib.calc.cal.daycount.D30_360_ISDA;
 import org.fimalib.instrument.TermRate;
 import org.junit.jupiter.api.AfterEach;
@@ -32,23 +31,24 @@ import static org.junit.jupiter.api.Assertions.*;
  * @author peter
  */
 public class CubicSplinesInterpolatorTest {
-    Date tradeDate;
-    double delta = 0.000001;
+    LocalDate tradeDate;
+    double delta = 1e-12;
     
-    Date[] dateList = { 
-        createDate(2001, 01, 01),
-        createDate(2001, 05, 24),
-        createDate(2000, 06, 01),
-        createDate(2008, 11, 17),
-        createDate(2015, 01, 01)
+    LocalDate[] dateList = { 
+        LocalDate.of(2001, 2, 1),
+        LocalDate.of(2001, 6, 24),
+        LocalDate.of(2000, 7, 1),
+        LocalDate.of(2008, 12, 17),
+        LocalDate.of(2015, 2, 1)
     };
     
+    // Calculated independently as natural spline (tridiagonal system)
     double[] resultList = {
         0.02,
-        0.02088315560285366,
-        0.018678651685393347,
-        0.02779265732340746,
-        0.034235955056179816
+        0.02088234484949501,
+        0.018680065359477124,
+        0.02821714956776675,
+        0.03246078431372549
     };
     
     public CubicSplinesInterpolatorTest() {
@@ -64,22 +64,13 @@ public class CubicSplinesInterpolatorTest {
     // @Test
     // public void hello() {}
     
-    static private Date createDate(int year, int month, int day) {
-        Calendar cal = Calendar.getInstance();
-        cal.set(Calendar.YEAR, year);
-        cal.set(Calendar.MONTH, month);
-        cal.set(Calendar.DAY_OF_MONTH, day);
-        
-        return cal.getTime();
-    }
-    
     private ArrayList<TermRate> getTermRateList() {
-        tradeDate = createDate(2000, 01, 01);
-        TermRate rate1y = new TermRate(0.02, tradeDate, createDate(2001, 01, 01));
-        TermRate rate2y = new TermRate(0.022, tradeDate, createDate(2002, 01, 01));
-        TermRate rate3y = new TermRate(0.023, tradeDate, createDate(2003, 01, 01));
-        TermRate rate5y = new TermRate(0.025, tradeDate, createDate(2005, 01, 01));
-        TermRate rate10y = new TermRate(0.029, tradeDate, createDate(2010, 01, 01));
+        tradeDate = LocalDate.of(2000, 2, 1);
+        TermRate rate1y = new TermRate(0.02, tradeDate, LocalDate.of(2001, 2, 1));
+        TermRate rate2y = new TermRate(0.022, tradeDate, LocalDate.of(2002, 2, 1));
+        TermRate rate3y = new TermRate(0.023, tradeDate, LocalDate.of(2003, 2, 1));
+        TermRate rate5y = new TermRate(0.025, tradeDate, LocalDate.of(2005, 2, 1));
+        TermRate rate10y = new TermRate(0.029, tradeDate, LocalDate.of(2010, 2, 1));
         
         ArrayList<TermRate> rateList = new ArrayList<>();
         
@@ -99,12 +90,56 @@ public class CubicSplinesInterpolatorTest {
         csi.initialize(tradeDate, getTermRateList());
         
         for(int i=0; i<dateList.length; i++) {
-            Date date = dateList[i];
+            LocalDate date = dateList[i];
             double expResult = resultList[i];
             double result = csi.interpolate(date).getRate();
             
             System.out.println("result: " + result);
             assertEquals(expResult, result, delta, "CubicSplineInterpolator should have returned " + expResult);
         }
+    }
+
+    @Test
+    public void testCurvatureAtLastPillarIsZero() throws Exception {
+        CubicSplinesInterpolator csi = new CubicSplinesInterpolator(new D30_360_ISDA(), LinearCurveInterpolatorExtrapolator.EXTRAPOLATE_LINEAR);
+        csi.initialize(tradeDate, getTermRateList());
+
+        CubicSplinesInterpolator.CubePolynomial last = csi.splines.get(csi.splines.size() - 1);
+        double length = new D30_360_ISDA().getNumerator(LocalDate.of(2005, 2, 1), LocalDate.of(2010, 2, 1));
+
+        assertEquals(0.0, 6.0 * last.a * length + 2.0 * last.b, 1e-18);
+    }
+
+    @Test
+    public void testExtrapolationIsContinuous() throws Exception {
+        CubicSplinesInterpolator csi = new CubicSplinesInterpolator(new D30_360_ISDA(), LinearCurveInterpolatorExtrapolator.EXTRAPOLATE_LINEAR);
+        csi.initialize(tradeDate, getTermRateList());
+
+        double before = csi.interpolate(LocalDate.of(2010, 1, 31).minusDays(1)).getRate();
+        double at = csi.interpolate(LocalDate.of(2010, 2, 1)).getRate();
+        double after = csi.interpolate(LocalDate.of(2010, 2, 2)).getRate();
+
+        assertEquals(0.029, at, 1e-12);
+        assertEquals(at - before, after - at, 1e-9);
+    }
+
+    @Test
+    public void testReinitialize() throws Exception {
+        CubicSplinesInterpolator csi = new CubicSplinesInterpolator(new D30_360_ISDA(), LinearCurveInterpolatorExtrapolator.EXTRAPOLATE_CONSTANT);
+        ArrayList<TermRate> shifted = new ArrayList<>();
+        for(TermRate rate : getTermRateList()) shifted.add(new TermRate(rate.getRate() + 0.01, tradeDate, rate.getSettlementDate()));
+
+        csi.initialize(tradeDate, getTermRateList());
+        csi.initialize(tradeDate, shifted);
+
+        assertEquals(resultList[1] + 0.01, csi.interpolate(dateList[1]).getRate(), delta);
+    }
+
+    @Test
+    public void testTooFewPillars() {
+        CubicSplinesInterpolator csi = new CubicSplinesInterpolator(new D30_360_ISDA(), LinearCurveInterpolatorExtrapolator.EXTRAPOLATE_LINEAR);
+        ArrayList<TermRate> single = new ArrayList<>(getTermRateList().subList(0, 1));
+
+        assertThrows(CurveInterpolationException.class, () -> csi.initialize(tradeDate, single));
     }
 }

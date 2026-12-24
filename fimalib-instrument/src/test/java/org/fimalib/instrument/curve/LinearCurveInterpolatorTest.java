@@ -22,10 +22,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Calendar;
-import java.util.Date;
 import org.fimalib.calc.cal.daycount.D30_360_ISDA;
+import org.fimalib.instrument.Curve;
 import org.fimalib.instrument.TermRate;
 import org.fimalib.instrument.curve.LinearCurveInterpolator;
 
@@ -34,15 +34,15 @@ import org.fimalib.instrument.curve.LinearCurveInterpolator;
  * @author peter
  */
 public class LinearCurveInterpolatorTest {
-    Date tradeDate;
+    LocalDate tradeDate;
     double delta = 0.000001;
     
-    Date[] dateList = { 
-        createDate(2001, 01, 01),
-        createDate(2001, 05, 24),
-        createDate(2000, 06, 01),
-        createDate(2008, 11, 17),
-        createDate(2015, 01, 01)
+    LocalDate[] dateList = { 
+        LocalDate.of(2001, 2, 1),
+        LocalDate.of(2001, 6, 24),
+        LocalDate.of(2000, 7, 1),
+        LocalDate.of(2008, 12, 17),
+        LocalDate.of(2015, 2, 1)
     };
     
     double[] resultList = {
@@ -66,22 +66,13 @@ public class LinearCurveInterpolatorTest {
     // @Test
     // public void hello() {}
     
-    static private Date createDate(int year, int month, int day) {
-        Calendar cal = Calendar.getInstance();
-        cal.set(Calendar.YEAR, year);
-        cal.set(Calendar.MONTH, month);
-        cal.set(Calendar.DAY_OF_MONTH, day);
-        
-        return cal.getTime();
-    }
-    
     private ArrayList<TermRate> getTermRateList() {
-        tradeDate = createDate(2000, 01, 01);
-        TermRate rate1y = new TermRate(0.02, tradeDate, createDate(2001, 01, 01));
-        TermRate rate2y = new TermRate(0.022, tradeDate, createDate(2002, 01, 01));
-        TermRate rate3y = new TermRate(0.023, tradeDate, createDate(2003, 01, 01));
-        TermRate rate5y = new TermRate(0.025, tradeDate, createDate(2005, 01, 01));
-        TermRate rate10y = new TermRate(0.029, tradeDate, createDate(2010, 01, 01));
+        tradeDate = LocalDate.of(2000, 2, 1);
+        TermRate rate1y = new TermRate(0.02, tradeDate, LocalDate.of(2001, 2, 1));
+        TermRate rate2y = new TermRate(0.022, tradeDate, LocalDate.of(2002, 2, 1));
+        TermRate rate3y = new TermRate(0.023, tradeDate, LocalDate.of(2003, 2, 1));
+        TermRate rate5y = new TermRate(0.025, tradeDate, LocalDate.of(2005, 2, 1));
+        TermRate rate10y = new TermRate(0.029, tradeDate, LocalDate.of(2010, 2, 1));
         
         ArrayList<TermRate> rateList = new ArrayList<>();
         
@@ -101,10 +92,37 @@ public class LinearCurveInterpolatorTest {
         lci.initialize(tradeDate, getTermRateList());
         
         for(int i=0; i<dateList.length; i++) {
-            Date date = dateList[i];
+            LocalDate date = dateList[i];
             double expResult = resultList[i];
             double result = lci.interpolate(date).getRate();
             assertEquals(expResult, result, delta, "LinearCurveInterpolator should have returned " + expResult);
         }
+    }
+
+    @Test
+    public void testExtrapolation() throws Exception {
+        // Pillars in descending order
+        ArrayList<TermRate> pillars = getTermRateList();
+        java.util.Collections.reverse(pillars);
+
+        LinearCurveInterpolatorExtrapolator linear = new LinearCurveInterpolatorExtrapolator(new D30_360_ISDA(), LinearCurveInterpolatorExtrapolator.EXTRAPOLATE_LINEAR);
+        linear.initialize(tradeDate, pillars);
+
+        // Slope of the first year 0.002 and of the last five years 0.004 / 5
+        assertEquals(0.018, linear.interpolate(LocalDate.of(2000, 2, 1)).getRate(), delta);
+        assertEquals(0.033, linear.interpolate(LocalDate.of(2015, 2, 1)).getRate(), delta);
+
+        LinearCurveInterpolatorExtrapolator none = new LinearCurveInterpolatorExtrapolator(new D30_360_ISDA(), LinearCurveInterpolatorExtrapolator.EXTRAPOLATE_NONE);
+        none.initialize(tradeDate, pillars);
+
+        assertThrows(CurveInterpolationException.class, () -> none.interpolate(LocalDate.of(2000, 2, 1)));
+        assertThrows(CurveInterpolationException.class, () -> none.interpolate(LocalDate.of(2015, 2, 1)));
+    }
+
+    @Test
+    public void testCurve() throws Exception {
+        Curve curve = new Curve(getTermRateList(), tradeDate, new LinearCurveInterpolator(new D30_360_ISDA()));
+
+        assertEquals(0.021, curve.interpolateRate(LocalDate.of(2001, 8, 1)).getRate(), delta);
     }
 }
