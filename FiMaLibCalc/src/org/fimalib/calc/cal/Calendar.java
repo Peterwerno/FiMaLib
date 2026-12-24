@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2023 peter.
+ * Copyright (C) 2025 peter.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -18,109 +18,122 @@
  */
 package org.fimalib.calc.cal;
 
+import java.util.Collection;
 import java.util.Date;
-import java.util.Locale;
-import java.util.TimeZone;
+import java.util.HashSet;
 
 /**
- * This class is the base class for all calendar classes. 
+ * This class can be used as a container to calculate dates based on a holiday
+ * calendar. The class requires a calendar object which defines the calendar 
+ * that should be used (Gregorian, Julian, etc.) and then a set of rules can be
+ * added.
  * 
- * A calendar implements the behaviour of a certain calendar, e.g. the julian,
- * the gregorian, chinese, etc. calendars. It allows to define public holidays
- * based on a non-gregorian calendar to be re-calculated into the gregorian
- * calendar as implemented by java.util.Date and java.util.Calendar.
- * 
- * @author Peter Werno
+ * @author peter
  */
-public abstract class Calendar {
-    protected Locale locale;
-    protected TimeZone timeZone;
+public class Calendar {
+    CalendarBase calendar;
+    Collection<HolidayRule> rules;
     
-    public Calendar() {
-        this.locale = Locale.getDefault();
-        this.timeZone = TimeZone.getDefault();
+    public Calendar(CalendarBase calendar) {
+        this.rules = new HashSet<>();
+        this.calendar = calendar;
     }
     
-    public Calendar(Locale locale, TimeZone timeZone) {
-        this.locale = locale;
-        this.timeZone = timeZone;
+    public Calendar(CalendarBase calendar, Collection<HolidayRule> rules) {
+        this.calendar = calendar;
+        this.rules = rules;
     }
     
-    /**
-     * Calculates the date of easter sunday for a given year.
-     * 
-     * @param year
-     * @return 
-     */
-    public Date getEaster(int year) {
-        int a = year % 19;
-        int bc = (year + year/4) % 7;
-        int k = year / 100;
-        int p = (13 + 8*k) / 25;
-        int q = k/4;
-        int M = 15 - p + k - q;
-        int N = 4 + k - q;
-        int d = (19*a + M) % 30;
-        
-        if((d == 29) || ((d == 28) && (a > 10))) d--;
-        
-        int e = (35 + N - bc - d) % 7;
-        
-        java.util.Calendar cal = java.util.Calendar.getInstance(this.timeZone, this.locale);
-        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
-        cal.set(java.util.Calendar.MINUTE, 0);
-        cal.set(java.util.Calendar.SECOND, 0);
-        cal.set(java.util.Calendar.MILLISECOND, 0);
-        cal.set(java.util.Calendar.YEAR, year);
-        
-        if((d + e + 22) < 32) {
-            // Easter is on d + e + 22 of March
-            
-            cal.set(java.util.Calendar.MONTH, java.util.Calendar.MARCH);
-            cal.set(java.util.Calendar.DAY_OF_MONTH, d + e + 22);
+    public void addRule(HolidayRule rule) {
+        this.rules.add(rule);
+    }
+    
+    public void removeRule(HolidayRule rule) {
+        this.rules.remove(rule);
+    }
+    
+    public boolean isHoliday(Date date) {
+        for(HolidayRule rule : rules) {
+            if(rule.isHoliday(date, this.calendar))
+                return true;
         }
-        else {
-            // Easter is on d + e - 9 of April
-            
-            cal.set(java.util.Calendar.MONTH, java.util.Calendar.APRIL);
-            cal.set(java.util.Calendar.DAY_OF_MONTH, d + e - 9);
+        
+        return false;
+    }
+    
+    public boolean isWeekend(Date date) {
+        return this.calendar.isWeekend(date);
+    }
+    
+    public boolean isHolidayOrWeekend(Date date) {
+        if(this.isWeekend(date)) return true;
+        return this.isHoliday(date);
+    }
+    
+    public Date calcBusinessDayOffset(Date date, int offset) {
+        java.util.Calendar cal = java.util.Calendar.getInstance(this.calendar.timeZone, this.calendar.locale);
+        int step = 1;
+        
+        cal.setTime(date);
+        
+        if(offset < 0) { 
+            step = -1;
+            offset = -offset;
+        }
+        
+        while(offset > 0) {
+            cal.add(java.util.Calendar.DAY_OF_YEAR, step);
+            if(!isHolidayOrWeekend(cal.getTime())) {
+                offset--;
+            }
         }
         
         return cal.getTime();
     }
     
-    public int compare(Date date1, Date date2) {
-        int year1 = this.getYear(date1);
-        int year2 = this.getYear(date2);
+    public int calcBusinessDays(Date startDate, Date endDate) {
+        if(startDate.after(endDate)) return -calcBusinessDays(endDate, startDate);
         
-        if(year1<year2) return -1;
-        if(year1>year2) return 1;
+        int businessDays = 0;
         
-        int month1 = this.getMonth(date1);
-        int month2 = this.getMonth(date2);
+        java.util.Calendar cal = java.util.Calendar.getInstance(this.calendar.timeZone, this.calendar.locale);
+        cal.setTime(startDate);
         
-        if(month1<month2) return -1;
-        if(month1>month2) return 1;
+        while(cal.getTime().before(endDate)) {
+            if(!this.isHolidayOrWeekend(cal.getTime())) businessDays++;
+            cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
+        }
         
-        int day1 = this.getDayOfMonth(date1);
-        int day2 = this.getDayOfMonth(date2);
-        
-        if(day1<day2) return -1;
-        if(day1>day2) return 1;
-        return 0;
+        return businessDays;
     }
     
-    public boolean equals(Date date1, Date date2) {
-        return compare(date1, date2) == 0;
+    public static void main(String[] args) throws Exception {
+        // Test this
+        GregorianCalendar gc = new GregorianCalendar();
+        gc.setWeekend(gc.getWeekday("Saturday"), true);
+        gc.setWeekend(gc.getWeekday("Sunday"), true);
+        
+        Calendar hc = new Calendar(gc);
+        HolidayRule rule = new HolidayRuleEaster(1);    // Easter Monday
+        hc.addRule(rule);
+        hc.addRule(new HolidayRuleCron(25, java.util.Calendar.DECEMBER)); // Xmas
+        hc.addRule(new HolidayRuleCron(26, java.util.Calendar.DECEMBER)); // Boxing Day
+        
+        // Test just one random day
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(2025, java.util.Calendar.NOVEMBER, 12, 0, 0, 0);
+        System.out.println("Date: " + cal.getTime());
+        
+        System.out.println("Date + 5b: " + hc.calcBusinessDayOffset(cal.getTime(), 5));
+        
+        // Test easter:
+        cal.set(2025, java.util.Calendar.APRIL, 18, 0, 0, 0);
+        System.out.println("Good Friday 2025: " + cal.getTime());
+        System.out.println("Good Friday 2025 + 2b: " + hc.calcBusinessDayOffset(cal.getTime(), 2));
+        
+        // Test calcBusinessDays:
+        System.out.println("Easter 2025: " + gc.getEaster(2025));
+        System.out.println("Easter 2026: " + gc.getEaster(2026));
+        System.out.println("Number of Business Days between Easter 2025 and Easter 2026: " + hc.calcBusinessDays(gc.getEaster(2025), gc.getEaster(2026)));
     }
-    
-    public abstract int getYear(Date date);
-    public abstract int getMonth(Date date);
-    public abstract int getDayOfMonth(Date date);
-    public abstract int getDayOfWeek(Date date);
-    public abstract String[] getMonthNames();
-    public abstract String[] getWeekdayNames();
-    
-    
-    
 }

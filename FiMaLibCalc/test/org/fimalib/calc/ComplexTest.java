@@ -561,7 +561,7 @@ public class ComplexTest {
                 Complex cv = new Complex(testValues[i], format);
                 Complex cvres = (Complex)(cv.csc());
                 
-                System.out.println("Testing: " + cv + ", result: " + cvres);
+//                System.out.println("Testing: " + cv + ", result: " + cvres);
                 if(!cscResults[i].equals("##ERR##")) {
                     assertEquals("Values should be equal", cscResults[i], cvres.toString());
                 }

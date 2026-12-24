@@ -72,11 +72,11 @@ public class HolidayRuleEaster extends HolidayRule {
      * rule.
      * 
      * @param date (Date) the date to test
-     * @param calendar (Calendar) the fimalib calendar
+     * @param calendar (CalendarBase) the fimalib calendar
      * @return if the date is a holiday (boolean)
      */
     @Override
-    public boolean isHoliday(Date date, Calendar calendar) {
+    public boolean isHoliday(Date date, CalendarBase calendar) {
         int year = calendar.getYear(date);
         
         Date easter = calendar.getEaster(year);

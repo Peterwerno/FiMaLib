@@ -160,11 +160,11 @@ public class HolidayRuleDOW extends HolidayRule {
      * in this HolidayRule.
      * 
      * @param date (Date) the date
-     * @param calendar (Calendar) the fimalib calendar
+     * @param calendar (CalendarBase) the fimalib calendar
      * @return if the date is a holiday (boolean)
      */
     @Override
-    public boolean isHoliday(Date date, Calendar calendar) {
+    public boolean isHoliday(Date date, CalendarBase calendar) {
         Date offsetDate = date;
         if(offset != 0) {
             offsetDate = new Date(date.getTime() - (long)offset * 86400000L);

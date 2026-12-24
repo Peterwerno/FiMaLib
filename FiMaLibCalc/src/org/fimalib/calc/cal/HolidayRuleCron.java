@@ -40,7 +40,51 @@ public class HolidayRuleCron extends HolidayRule {
      * These parameters will have to be set using the setters afterwards.
      */
     public HolidayRuleCron() {
-        super();
+        super("Cron");
+        
+        this.cronDays = null;
+        this.cronMonths = null;
+        this.cronDaysOfWeek = null;
+    }
+    
+    /**
+     * Creates a new instane of HolidayRuleCron with no date filter but a 
+     * description
+     * 
+     * @param description (String) the description
+     */
+    public HolidayRuleCron(String description) {
+        super(description);
+        
+        this.cronDays = null;
+        this.cronMonths = null;
+        this.cronDaysOfWeek = null;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron with only a start and end date
+     * 
+     * @param startDate (Date) the start date
+     * @param endDate (Date) the end date
+     */
+    public HolidayRuleCron(Date startDate, Date endDate) {
+        super("Cron with startdate + enddate", startDate, endDate);
+        
+        this.cronDays = null;
+        this.cronMonths = null;
+        this.cronDaysOfWeek = null;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron with a description but 
+     * otherwise only a start and end date
+     * 
+     * @param description (String) the description
+     * @param startDate (Date) the start date
+     * @param endDate (Date) the end date
+     */
+    public HolidayRuleCron(String description, Date startDate, Date endDate) {
+        super(description, startDate, endDate);
         
         this.cronDays = null;
         this.cronMonths = null;
@@ -54,7 +98,63 @@ public class HolidayRuleCron extends HolidayRule {
      * @param day (int) the day of month
      */
     public HolidayRuleCron(int day) {
-        super();
+        super("Cron on day " + day);
+        
+        this.cronDays = new int[1];
+        this.cronDays[0] = day;
+        
+        this.cronMonths = null;
+        this.cronDaysOfWeek = null;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron that returns a holiday when
+     * the day of month equals to the defined day (including a description)
+     * 
+     * @param description (String) the description
+     * @param day (int) the day of month
+     */
+    public HolidayRuleCron(String description, int day) {
+        super(description);
+        
+        this.cronDays = new int[1];
+        this.cronDays[0] = day;
+        
+        this.cronMonths = null;
+        this.cronDaysOfWeek = null;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron that returns a holiday when
+     * the day of month equals to the defined day and the date is between a
+     * given start- and enddate.
+     * 
+     * @param day (int) the day of month
+     * @param startDate (Date) the start date
+     * @param endDate (Date) the end dat
+     */
+    public HolidayRuleCron(int day, Date startDate, Date endDate) {
+        super("Cron on day " + day + " with startdate and enddate", startDate, endDate);
+        
+        this.cronDays = new int[1];
+        this.cronDays[0] = day;
+        
+        this.cronMonths = null;
+        this.cronDaysOfWeek = null;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron that returns a holiday when
+     * the day of month equals to the defined day and the date is between a
+     * given start- and enddate. (includes a description)
+     * 
+     * @param description (String) the description
+     * @param day (int) the day of month
+     * @param startDate (Date) the start date
+     * @param endDate (Date) the end dat
+     */
+    public HolidayRuleCron(String description, int day, Date startDate, Date endDate) {
+        super(description, startDate, endDate);
         
         this.cronDays = new int[1];
         this.cronDays[0] = day;
@@ -68,10 +168,76 @@ public class HolidayRuleCron extends HolidayRule {
      * the day of month and month equal to the defined values
      * 
      * @param day (int) the day of month
-     * @param month (int) the month
+     * @param month (int) the month - as defined in the CalendarBase (!!!)
      */
     public HolidayRuleCron(int day, int month) {
-        super();
+        super("Cron on day " + day + " and month " + month);
+        
+        this.cronDays = new int[1];
+        this.cronDays[0] = day;
+        
+        this.cronMonths = new int[1];
+        this.cronMonths[0] = month;
+        
+        this.cronDaysOfWeek = null;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron that returns a holiday when 
+     * the day of month and month equal to the defined values, including a
+     * description.
+     * 
+     * @param description (String) the description
+     * @param day (int) the day of month
+     * @param month (int) the month - as defined in the CalendarBase (!!!)
+     */
+    public HolidayRuleCron(String description, int day, int month) {
+        super(description);
+        
+        this.cronDays = new int[1];
+        this.cronDays[0] = day;
+        
+        this.cronMonths = new int[1];
+        this.cronMonths[0] = month;
+        
+        this.cronDaysOfWeek = null;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron that returns a holiday when
+     * the day of month and month equal to the defined values and if the date
+     * is in between a given start- and enddate
+     * 
+     * @param day (int) the day of month
+     * @param month (int) the month - as defined in the CalendarBase (!!!)
+     * @param startDate (Date) the start date
+     * @param endDate (Date) the end date
+     */
+    public HolidayRuleCron(int day, int month, Date startDate, Date endDate) {
+        super("Cron on day " + day + " and month " + month + " with startdate and enddate", startDate, endDate);
+        
+        this.cronDays = new int[1];
+        this.cronDays[0] = day;
+        
+        this.cronMonths = new int[1];
+        this.cronMonths[0] = month;
+        
+        this.cronDaysOfWeek = null;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron that returns a holiday when
+     * the day of month and month equal to the defined values and if the date
+     * is in between a given start- and enddate (includes a description)
+     * 
+     * @param description (String) the description
+     * @param day (int) the day of month
+     * @param month (int) the month - as defined in the CalendarBase (!!!)
+     * @param startDate (Date) the start date
+     * @param endDate (Date) the end date
+     */
+    public HolidayRuleCron(String description, int day, int month, Date startDate, Date endDate) {
+        super(description, startDate, endDate);
         
         this.cronDays = new int[1];
         this.cronDays[0] = day;
@@ -87,11 +253,83 @@ public class HolidayRuleCron extends HolidayRule {
      * the day of month, month and day of week all equal the defined values
      * 
      * @param day (int) the day of month
-     * @param month (int) the month
-     * @param dayOfWeek (int) the day of week
+     * @param month (int) the month - as defined in the CalendarBase (!!!)
+     * @param dayOfWeek (int) the day of week - as defined in the CalendarBase (!!!)
      */
     public HolidayRuleCron(int day, int month, int dayOfWeek) {
-        super();
+        super("Cron on day " + day + ", month " + month + " and day of week " + dayOfWeek);
+        
+        this.cronDays = new int[1];
+        this.cronDays[0] = day;
+        
+        this.cronMonths = new int[1];
+        this.cronMonths[0] = month;
+        
+        this.cronDaysOfWeek = new int[1];
+        this.cronDaysOfWeek[0] = dayOfWeek;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron that returns a holiday when
+     * the day of month, month and day of week all equal the defined values
+     * (includes a description)
+     * 
+     * @param description (String) the description
+     * @param day (int) the day of month
+     * @param month (int) the month - as defined in the CalendarBase (!!!)
+     * @param dayOfWeek (int) the day of week - as defined in the CalendarBase (!!!)
+     */
+    public HolidayRuleCron(String description, int day, int month, int dayOfWeek) {
+        super(description);
+        
+        this.cronDays = new int[1];
+        this.cronDays[0] = day;
+        
+        this.cronMonths = new int[1];
+        this.cronMonths[0] = month;
+        
+        this.cronDaysOfWeek = new int[1];
+        this.cronDaysOfWeek[0] = dayOfWeek;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron that returns a holiday when
+     * the day of month, month and day of week all equal the defined values and
+     * if the date is in between the start- and enddate.
+     * 
+     * @param day (int) the day of month
+     * @param month (int) the month - as defined in the CalendarBase (!!!)
+     * @param dayOfWeek (int) the day of week - as defined in the CalendarBase (!!!)
+     * @param startDate (Date) the start date
+     * @param endDate (Date) the end date
+     */
+    public HolidayRuleCron(int day, int month, int dayOfWeek, Date startDate, Date endDate) {
+        super("Cron on day " + day + ", month " + month + " and day of week " + dayOfWeek + " with startdate and enddate", startDate, endDate);
+        
+        this.cronDays = new int[1];
+        this.cronDays[0] = day;
+        
+        this.cronMonths = new int[1];
+        this.cronMonths[0] = month;
+        
+        this.cronDaysOfWeek = new int[1];
+        this.cronDaysOfWeek[0] = dayOfWeek;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron that returns a holiday when
+     * the day of month, month and day of week all equal the defined values and
+     * if the date is in between the start- and enddate. (Includes a description)
+     * 
+     * @param description (String) the description
+     * @param day (int) the day of month
+     * @param month (int) the month - as defined in the CalendarBase (!!!)
+     * @param dayOfWeek (int) the day of week - as defined in the CalendarBase (!!!)
+     * @param startDate (Date) the start date
+     * @param endDate (Date) the end date
+     */
+    public HolidayRuleCron(String description, int day, int month, int dayOfWeek, Date startDate, Date endDate) {
+        super(description, startDate, endDate);
         
         this.cronDays = new int[1];
         this.cronDays[0] = day;
@@ -110,11 +348,74 @@ public class HolidayRuleCron extends HolidayRule {
      * day of month is {25, 26} and month is {11}
      * 
      * @param cronDays (int[]) the list of days of month
-     * @param cronMonths (int[]) the list of months
-     * @param cronDaysOfWeek (int[]) the list of days of week
+     * @param cronMonths (int[]) the list of months - as defined in the calendar (!!!)
+     * @param cronDaysOfWeek (int[]) the list of days of week - as defined in the calendar (!!!)
      */
     public HolidayRuleCron(int[] cronDays, int[] cronMonths, int[] cronDaysOfWeek) {
-        super(); 
+        super("Cron with list of days, months and daysofweek"); 
+        
+        this.cronDays = cronDays;
+        this.cronMonths = cronMonths;
+        this.cronDaysOfWeek = cronDaysOfWeek;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron with a list of days of month,
+     * months and days of week that should all be matched. (including a
+     * description).
+     * This can be used to check for multiple days, e.g. for christmas where
+     * day of month is {25, 26} and month is {11}
+     * 
+     * @param description (String) the description
+     * @param cronDays (int[]) the list of days of month
+     * @param cronMonths (int[]) the list of months - as defined in the calendar (!!!)
+     * @param cronDaysOfWeek (int[]) the list of days of week - as defined in the calendar (!!!)
+     */
+    public HolidayRuleCron(String description, int[] cronDays, int[] cronMonths, int[] cronDaysOfWeek) {
+        super(description); 
+        
+        this.cronDays = cronDays;
+        this.cronMonths = cronMonths;
+        this.cronDaysOfWeek = cronDaysOfWeek;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron with a list of days of month,
+     * months and days of week that should all be matched and if the date is
+     * in between the start- and enddate.
+     * This can be used to check for multiple days, e.g. for christmas where
+ day of month is {25, 26} and month is {11} - see definitions in CalendarBase!
+     * 
+     * @param cronDays (int[]) the list of days of month
+     * @param cronMonths (int[]) the list of months - as defined in the calendar (!!!)
+     * @param cronDaysOfWeek (int[]) the list of days of week - as defined in the calendar (!!!)
+     * @param startDate (Date) the start date
+     * @param endDate (Date) the end date
+     */
+    public HolidayRuleCron(int[] cronDays, int[] cronMonths, int[] cronDaysOfWeek, Date startDate, Date endDate) {
+        super("Cron with list of days, months and daysofweek with startdate and enddate", startDate, endDate); 
+        
+        this.cronDays = cronDays;
+        this.cronMonths = cronMonths;
+        this.cronDaysOfWeek = cronDaysOfWeek;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRuleCron with a list of days of month,
+     * months and days of week that should all be matched and if the date is
+     * in between the start- and enddate. (Including a description)
+ This can be used to check for multiple days, e.g. for christmas where
+ day of month is {25, 26} and month is {11} - see definitions in CalendarBase!
+     * 
+     * @param description (String) the description
+     * @param cronDays (int[]) the list of days of month
+     * @param cronMonths (int[]) the list of months - as defined in the calendar (!!!)
+     * @param cronDaysOfWeek (int[]) the list of days of week - as defined in the calendar (!!!)
+     * @param startDate (Date) the start date
+     * @param endDate (Date) the end date
+     */
+    public HolidayRuleCron(String description, int[] cronDays, int[] cronMonths, int[] cronDaysOfWeek, Date startDate, Date endDate) {
+        super(description, startDate, endDate); 
         
         this.cronDays = cronDays;
         this.cronMonths = cronMonths;
@@ -148,17 +449,24 @@ public class HolidayRuleCron extends HolidayRule {
     public void setCronDaysOfWeek(int[] cronDaysOfWeek) {
         this.cronDaysOfWeek = cronDaysOfWeek;
     }
-
+    
     /**
      * Checks if a given date is a holiday in the given calendar according to
      * this rule.
      * 
      * @param date (Date) the date
-     * @param calendar (Calendar) the calendar
+     * @param calendar (CalendarBase) the calendar
      * @return wether it is a holiday (boolean)
      */
     @Override
-    public boolean isHoliday(Date date, Calendar calendar) {
+    public boolean isHoliday(Date date, CalendarBase calendar) {
+        // Check for generic start- and end-date
+        if(this.startDate != null) {
+            if(this.startDate.after(date)) return false;
+        }
+        if(this.endDate != null) {
+            if(this.endDate.before(date)) return false;
+        }
         
         boolean match = false;
         if(cronDays != null) {

@@ -28,15 +28,16 @@ import java.util.TimeZone;
  * 
  * @author Peter Werno
  */
-public class GregorianCalendar extends Calendar {
+public class GregorianCalendar extends CalendarBase {
     java.util.Calendar calendar;
+    boolean[] weekend = new boolean[7];
     
     public static final String[] monthNames = {
         "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"
     };
     
     public static final String[] weekdayNames = {
-        "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
     };
     
     public GregorianCalendar() {
@@ -72,7 +73,8 @@ public class GregorianCalendar extends Calendar {
     @Override
     public int getDayOfWeek(Date date) {
         calendar.setTime(date);
-        return calendar.get(java.util.Calendar.DAY_OF_WEEK);
+        // Ensure Monday is number 0 and Sunday is number 6
+        return (calendar.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;
     }
 
     @Override
@@ -83,6 +85,44 @@ public class GregorianCalendar extends Calendar {
     @Override
     public String[] getWeekdayNames() {
         return weekdayNames;
+    }
+
+    @Override
+    public int getMonth(String monthName) throws CalendarException {
+        int retVal = 0;
+        for(String month : monthNames) {
+            if(month.equals(monthName)) return retVal;
+            retVal--;
+        }
+        
+        throw new CalendarException("Month " + monthName + " not found");
+    }
+    
+    @Override
+    public int getWeekday(String weekdayName) throws CalendarException {
+        int retVal = 0;
+        for(String weekday : weekdayNames) {
+            if(weekday.equals(weekdayName)) return retVal;
+            retVal++;
+        }
+        
+        throw new CalendarException("Weekday " + weekdayName + " not found");
+    }
+    
+    @Override
+    public boolean isUltimo(Date date) {
+        // TODO: Check if this should go into another class???
+        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void setWeekend(int weekDay, boolean isWeekend) {
+        this.weekend[weekDay] = isWeekend;
+    }
+
+    @Override
+    public boolean isWeekend(Date date) {
+        return this.weekend[this.getDayOfWeek(date)];
     }
     
 }
