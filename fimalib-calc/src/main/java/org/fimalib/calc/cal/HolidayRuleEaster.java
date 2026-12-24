@@ -18,7 +18,7 @@
  */
 package org.fimalib.calc.cal;
 
-import java.util.Date;
+import java.time.LocalDate;
 
 /**
  * This class implements a holiday rule which is based on easter and an optional
@@ -71,22 +71,21 @@ public class HolidayRuleEaster extends HolidayRule {
      * Returns if the given date is a holiday according to this easter holiday
      * rule.
      * 
-     * @param date (Date) the date to test
+     * @param date (LocalDate) the date to test
      * @param calendar (CalendarBase) the fimalib calendar
      * @return if the date is a holiday (boolean)
      */
     @Override
-    public boolean isHoliday(Date date, CalendarBase calendar) {
-        int year = calendar.getYear(date);
+    public boolean isHoliday(LocalDate date, CalendarBase calendar) {
+                
+        LocalDate easter = calendar.getEaster(date.getYear());
         
-        Date easter = calendar.getEaster(year);
-        
-        Date offsetDate = date;
+        LocalDate offsetDate = date;
         if(this.offset != 0) {
-            offsetDate = new Date(date.getTime() - (long)this.offset * 86400000L);
+            offsetDate = date.minusDays(this.offset);
         }
         
-        return calendar.equals(easter, offsetDate);
+        return easter.equals(offsetDate);
     }
     
 }

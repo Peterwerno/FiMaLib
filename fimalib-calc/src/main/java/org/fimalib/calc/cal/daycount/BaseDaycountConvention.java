@@ -18,7 +18,7 @@
  */
 package org.fimalib.calc.cal.daycount;
 
-import java.util.Date;
+import java.time.LocalDate;
 
 /**
  * This class implements the getFraction method of the DaycountConvention
@@ -31,13 +31,13 @@ public abstract class BaseDaycountConvention implements DaycountConvention {
     /**
      * Returns the fraction of an interest period between two dates.
      * 
-     * @param startDate (Date) the start Date
-     * @param endDate (Date) the end Date
+     * @param startDate (LocalDate) the start Date
+     * @param endDate (LocalDate) the end Date
      * @return the fraction of the period (double)
      * @throws DaycountException
      */
     @Override
-    public double getFraction(Date startDate, Date endDate) throws DaycountException {
+    public double getFraction(LocalDate startDate, LocalDate endDate) throws DaycountException {
         return getNumerator(startDate, endDate) / getDenominator(startDate, endDate);
     }
     

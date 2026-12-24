@@ -21,9 +21,7 @@ package org.fimalib.calc.cal;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.util.Date;
-import java.util.Locale;
-import java.util.TimeZone;
+import java.time.LocalDate;
 
 /**
  *
@@ -160,13 +158,107 @@ public class CalendarTest {
     @Test
     public void easterFunctionTest() {
         System.out.println("Testing easter calculation from 1980-2099");
-        CalendarBase cal = new GregorianCalendar(Locale.UK, TimeZone.getTimeZone("GMT"));
+        CalendarBase cal = new GregorianCalendar();
         
         for(int i=0; i<easterTimes.length; i++) {
-            Date date = cal.getEaster(i + 1980);
+            LocalDate date = cal.getEaster(i + 1980);
             
-            assertEquals(easterTimes[i], date.getTime(), "Easter " + (i+1980) + " not calculated correctly");
+            assertEquals(easterTimes[i], date.toEpochDay() * 86400000L, "Easter " + (i+1980) + " not calculated correctly");
         }
         System.out.println("Passed");
+    }
+
+    private static Calendar getGermanCalendar() throws CalendarException {
+        GregorianCalendar gc = new GregorianCalendar();
+        gc.setWeekend(gc.getWeekday("Saturday"), true);
+        gc.setWeekend(gc.getWeekday("Sunday"), true);
+
+        Calendar calendar = new Calendar(gc);
+        calendar.addRule(new HolidayRuleEaster(-2));      // Good Friday
+        calendar.addRule(new HolidayRuleEaster(1));       // Easter Monday
+        calendar.addRule(new HolidayRuleCron(25, 12));
+        calendar.addRule(new HolidayRuleCron(26, 12));
+
+        return calendar;
+    }
+
+    @Test
+    public void businessDayTest() throws CalendarException {
+        Calendar calendar = getGermanCalendar();
+
+        // Thursday before Easter 2025 to Tuesday after Easter and back
+        LocalDate thursday = LocalDate.of(2025, 4, 17);
+        LocalDate tuesday = LocalDate.of(2025, 4, 22);
+
+        assertEquals(tuesday, calendar.calcBusinessDayOffset(thursday, 1));
+        assertEquals(thursday, calendar.calcBusinessDayOffset(tuesday, -1));
+        assertEquals(1, calendar.calcBusinessDays(thursday, tuesday));
+        assertEquals(-1, calendar.calcBusinessDays(tuesday, thursday));
+        assertTrue(calendar.isHoliday(LocalDate.of(2025, 12, 25)));
+        assertFalse(calendar.isHoliday(LocalDate.of(2025, 11, 25)));
+    }
+
+    @Test
+    public void nthWeekdayTest() {
+        GregorianCalendar gc = new GregorianCalendar();
+        // US Labor Day: first Monday in September
+        HolidayRule laborDay = new HolidayRuleDOW(1, 1, 9);
+        // US Thanksgiving: fourth Thursday in November, and the day after
+        HolidayRule thanksgiving = new HolidayRuleDOW(4, 4, 11);
+        HolidayRule dayAfter = new HolidayRuleDOW(4, 4, 11, 1);
+
+        assertTrue(laborDay.isHoliday(LocalDate.of(2025, 9, 1), gc));
+        assertFalse(laborDay.isHoliday(LocalDate.of(2025, 9, 8), gc));
+        assertTrue(laborDay.isHoliday(LocalDate.of(2026, 9, 7), gc));
+        assertTrue(thanksgiving.isHoliday(LocalDate.of(2025, 11, 27), gc));
+        assertTrue(dayAfter.isHoliday(LocalDate.of(2025, 11, 28), gc));
+    }
+
+    @Test
+    public void monthAndWeekdayNameTest() throws CalendarException {
+        GregorianCalendar gc = new GregorianCalendar();
+
+        assertEquals(1, gc.getMonth("January"));
+        assertEquals(12, gc.getMonth("December"));
+        assertEquals(7, gc.getWeekday("Sunday"));
+        assertThrows(CalendarException.class, () -> gc.getMonth("Januar"));
+        assertEquals("al-Ahad", new IslamicCalendar().getWeekdayNames()[6]);
+    }
+
+    @Test
+    public void ultimoTest() {
+        GregorianCalendar gc = new GregorianCalendar();
+
+        assertTrue(gc.isUltimo(LocalDate.of(2024, 2, 29)));
+        assertFalse(gc.isUltimo(LocalDate.of(2024, 2, 28)));
+        assertTrue(gc.isUltimo(LocalDate.of(2025, 12, 31)));
+    }
+
+    private static void assertDate(CalendarBase calendar, LocalDate date, int year, int month, int day) {
+        assertEquals(year, calendar.getYear(date));
+        assertEquals(month, calendar.getMonth(date));
+        assertEquals(day, calendar.getDayOfMonth(date));
+    }
+
+    @Test
+    public void julianCalendarTest() {
+        JulianCalendar jc = new JulianCalendar();
+
+        // Introduction of the gregorian calendar
+        assertDate(jc, LocalDate.of(1582, 10, 15), 1582, 10, 5);
+        // 1700 is a leap year in the julian calendar only
+        assertDate(jc, LocalDate.of(1700, 3, 11), 1700, 2, 29);
+        assertDate(jc, LocalDate.of(1700, 3, 12), 1700, 3, 1);
+        // Russian October Revolution
+        assertDate(jc, LocalDate.of(1917, 11, 7), 1917, 10, 25);
+        // Orthodox Christmas
+        assertDate(jc, LocalDate.of(2026, 1, 7), 2025, 12, 25);
+    }
+
+    @Test
+    public void islamicCalendarTest() {
+        // Islamic new year 1446 on July 7th 2024 (Umm al-Qura)
+        assertDate(new IslamicCalendar(), LocalDate.of(2024, 7, 7), 1446, 1, 1);
+        assertDate(new IslamicCalendar(), LocalDate.of(2024, 7, 6), 1445, 12, 30);
     }
 }

@@ -18,8 +18,7 @@
  */
 package org.fimalib.calc.cal.daycount;
 
-import java.util.Calendar;
-import java.util.Date;
+import java.time.LocalDate;
 
 /**
  * This class impements the daycount convention "30E/360 ISMA".
@@ -33,57 +32,11 @@ import java.util.Date;
  * @author peter
  */
 public class D30E_360_ISMA extends D30_360_ISDA {
-    
-    @Override
-    public double getNumerator(Date startDate, Date endDate) throws DaycountException {
-        Calendar calStart = Calendar.getInstance();
-        Calendar calEnd = Calendar.getInstance();
-        
-        calStart.setTime(startDate);
-        calEnd.setTime(endDate);
-        
-        if(calStart.after(calEnd)) throw new DaycountException("Start date must be before or equal to end date!");
-        
-        int startDay = calStart.get(Calendar.DAY_OF_MONTH);
-        int startMonth = calStart.get(Calendar.MONTH);
-        int startYear = calStart.get(Calendar.YEAR);
-        int endDay = calEnd.get(Calendar.DAY_OF_MONTH);
-        int endMonth = calEnd.get(Calendar.MONTH);
-        int endYear = calEnd.get(Calendar.YEAR);
-        
-        if(startDay > 30) startDay = 30;
-        if(endDay > 30) endDay = 30;
-        
-        int retVal = 0;
-        
-        if(startDay < endDay) {
-            retVal += endDay - startDay;
-            startDay = endDay;
-        }
-        else if(startDay > endDay) {
-            retVal += endDay - startDay + 30;
-            startMonth++;
-            startDay = endDay;
-        }
-        
-        while(startMonth != endMonth) {
-            if(startMonth == 11) {
-                startMonth = 0;
-                startYear++;
-            }
-            else {
-                startMonth++;
-            }
-            
-            retVal += 30;
-        }
-        
-        while(startYear < endYear) {
-            startYear++;
-            retVal += 360;
-        }
-        
-        return retVal;
-    }
 
+    @Override
+    public double getNumerator(LocalDate startDate, LocalDate endDate) throws DaycountException {
+        checkOrder(startDate, endDate);
+
+        return days30360(startDate, Math.min(startDate.getDayOfMonth(), 30), endDate, Math.min(endDate.getDayOfMonth(), 30));
+    }
 }

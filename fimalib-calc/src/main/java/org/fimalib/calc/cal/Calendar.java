@@ -18,8 +18,8 @@
  */
 package org.fimalib.calc.cal;
 
+import java.time.LocalDate;
 import java.util.Collection;
-import java.util.Date;
 import java.util.HashSet;
 
 /**
@@ -52,7 +52,7 @@ public class Calendar {
         this.rules.remove(rule);
     }
     
-    public boolean isHoliday(Date date) {
+    public boolean isHoliday(LocalDate date) {
         for(HolidayRule rule : rules) {
             if(rule.isHoliday(date, this.calendar))
                 return true;
@@ -61,79 +61,52 @@ public class Calendar {
         return false;
     }
     
-    public boolean isWeekend(Date date) {
+    public boolean isWeekend(LocalDate date) {
         return this.calendar.isWeekend(date);
     }
     
-    public boolean isHolidayOrWeekend(Date date) {
+    public boolean isHolidayOrWeekend(LocalDate date) {
         if(this.isWeekend(date)) return true;
         return this.isHoliday(date);
     }
     
-    public Date calcBusinessDayOffset(Date date, int offset) {
-        java.util.Calendar cal = java.util.Calendar.getInstance(this.calendar.timeZone, this.calendar.locale);
-        int step = 1;
-        
-        cal.setTime(date);
-        
-        if(offset < 0) { 
-            step = -1;
-            offset = -offset;
+    /**
+     * Moves a date by a number of business days.
+     *
+     * @param date (LocalDate) the date
+     * @param offset (int) the number of business days (- before, + after)
+     * @return the resulting date (LocalDate), the unchanged date for offset 0
+     */
+    public LocalDate calcBusinessDayOffset(LocalDate date, int offset) {
+        int step = offset < 0 ? -1 : 1;
+        int remaining = Math.abs(offset);
+        LocalDate result = date;
+
+        while(remaining > 0) {
+            result = result.plusDays(step);
+            if(!isHolidayOrWeekend(result)) remaining--;
         }
-        
-        while(offset > 0) {
-            cal.add(java.util.Calendar.DAY_OF_YEAR, step);
-            if(!isHolidayOrWeekend(cal.getTime())) {
-                offset--;
-            }
-        }
-        
-        return cal.getTime();
+
+        return result;
     }
-    
-    public int calcBusinessDays(Date startDate, Date endDate) {
-        if(startDate.after(endDate)) return -calcBusinessDays(endDate, startDate);
-        
+
+    /**
+     * Counts the business days from startDate (included) to endDate (excluded).
+     *
+     * @param startDate (LocalDate) the start date
+     * @param endDate (LocalDate) the end date
+     * @return the number of business days (int), negative if startDate is after
+     * endDate
+     */
+    public int calcBusinessDays(LocalDate startDate, LocalDate endDate) {
+        if(startDate.isAfter(endDate)) return -calcBusinessDays(endDate, startDate);
+
         int businessDays = 0;
-        
-        java.util.Calendar cal = java.util.Calendar.getInstance(this.calendar.timeZone, this.calendar.locale);
-        cal.setTime(startDate);
-        
-        while(cal.getTime().before(endDate)) {
-            if(!this.isHolidayOrWeekend(cal.getTime())) businessDays++;
-            cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
+
+        for(LocalDate date = startDate; date.isBefore(endDate); date = date.plusDays(1)) {
+            if(!this.isHolidayOrWeekend(date)) businessDays++;
         }
-        
+
         return businessDays;
-    }
-    
-    public static void main(String[] args) throws Exception {
-        // Test this
-        GregorianCalendar gc = new GregorianCalendar();
-        gc.setWeekend(gc.getWeekday("Saturday"), true);
-        gc.setWeekend(gc.getWeekday("Sunday"), true);
-        
-        Calendar hc = new Calendar(gc);
-        HolidayRule rule = new HolidayRuleEaster(1);    // Easter Monday
-        hc.addRule(rule);
-        hc.addRule(new HolidayRuleCron(25, java.util.Calendar.DECEMBER)); // Xmas
-        hc.addRule(new HolidayRuleCron(26, java.util.Calendar.DECEMBER)); // Boxing Day
-        
-        // Test just one random day
-        java.util.Calendar cal = java.util.Calendar.getInstance();
-        cal.set(2025, java.util.Calendar.NOVEMBER, 12, 0, 0, 0);
-        System.out.println("Date: " + cal.getTime());
-        
-        System.out.println("Date + 5b: " + hc.calcBusinessDayOffset(cal.getTime(), 5));
-        
-        // Test easter:
-        cal.set(2025, java.util.Calendar.APRIL, 18, 0, 0, 0);
-        System.out.println("Good Friday 2025: " + cal.getTime());
-        System.out.println("Good Friday 2025 + 2b: " + hc.calcBusinessDayOffset(cal.getTime(), 2));
-        
-        // Test calcBusinessDays:
-        System.out.println("Easter 2025: " + gc.getEaster(2025));
-        System.out.println("Easter 2026: " + gc.getEaster(2026));
-        System.out.println("Number of Business Days between Easter 2025 and Easter 2026: " + hc.calcBusinessDays(gc.getEaster(2025), gc.getEaster(2026)));
     }
 }

@@ -18,7 +18,7 @@
  */
 package org.fimalib.calc.cal;
 
-import java.util.Date;
+import java.time.LocalDate;
 
 /**
  * This class implements the holiday rule of "x th weekday in a month" with 
@@ -50,9 +50,9 @@ public class HolidayRuleDOW extends HolidayRule {
     /**
      * Creates a new instance of HolidayRuleDOW with all parameters given.
      * 
-     * @param weekDay (int) the day of the week (starts at zero)
-     * @param countInMonth (int) the how many-eth such weekday
-     * @param month (int) the month (starts at zero)
+     * @param weekDay (int) the day of the week (1 = Monday to 7 = Sunday)
+     * @param countInMonth (int) the how many-eth such weekday (1 = first, 0 = every)
+     * @param month (int) the month (1 to 12)
      * @param offset (int) a number of days of offset (- before, + after)
      */
     public HolidayRuleDOW(int weekDay, int countInMonth, int month, int offset) {
@@ -68,9 +68,9 @@ public class HolidayRuleDOW extends HolidayRule {
      * 
      * The offset is set to zero.
      * 
-     * @param weekDay (int) the day of the week (starts at zero)
-     * @param countInMonth (int) the how many-eth such weekday
-     * @param month (int) the month (starts at zero)
+     * @param weekDay (int) the day of the week (1 = Monday to 7 = Sunday)
+     * @param countInMonth (int) the how many-eth such weekday (1 = first, 0 = every)
+     * @param month (int) the month (1 to 12)
      */
     public HolidayRuleDOW(int weekDay, int countInMonth, int month) {
         this.weekDay = weekDay;
@@ -159,24 +159,22 @@ public class HolidayRuleDOW extends HolidayRule {
      * Returns true if the given date fulfills the holiday requirements defined
      * in this HolidayRule.
      * 
-     * @param date (Date) the date
+     * @param date (LocalDate) the date
      * @param calendar (CalendarBase) the fimalib calendar
      * @return if the date is a holiday (boolean)
      */
     @Override
-    public boolean isHoliday(Date date, CalendarBase calendar) {
-        Date offsetDate = date;
+    public boolean isHoliday(LocalDate date, CalendarBase calendar) {
+        LocalDate offsetDate = date;
         if(offset != 0) {
-            offsetDate = new Date(date.getTime() - (long)offset * 86400000L);
+            offsetDate = date.minusDays(offset);
         }
         
         if((calendar.getMonth(offsetDate) == this.month) && (calendar.getDayOfWeek(offsetDate) == this.weekDay)) {
             if(this.countInMonth == 0) return true;
-            String[] weekDays = calendar.getWeekdayNames();
-            
             int dayOfMonth = calendar.getDayOfMonth(offsetDate);
             
-            if((this.countInMonth * weekDays.length <= dayOfMonth) && ((this.countInMonth+1) * weekDays.length > dayOfMonth))
+            if((dayOfMonth - 1) / 7 + 1 == this.countInMonth)
                 return true;
         }
         

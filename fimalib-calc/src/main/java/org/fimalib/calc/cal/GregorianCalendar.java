@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2023 peter.
+ * Copyright (C) 2025 peter.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -18,111 +18,62 @@
  */
 package org.fimalib.calc.cal;
 
-import java.util.Date;
-import java.util.Locale;
-import java.util.TimeZone;
+import java.time.LocalDate;
 
 /**
- * This class implements the functionalities to compute holiday calendars
- * with a gregorian calendar.
- * 
+ * This class implements the gregorian calendar.
+ *
  * @author Peter Werno
  */
 public class GregorianCalendar extends CalendarBase {
-    java.util.Calendar calendar;
-    boolean[] weekend = new boolean[7];
-    
-    public static final String[] monthNames = {
+    private static final String[] MONTH_NAMES = {
         "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"
     };
-    
-    public static final String[] weekdayNames = {
+
+    private static final String[] WEEKDAY_NAMES = {
         "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
     };
-    
-    public GregorianCalendar() {
-        super();
-        
-        this.calendar = java.util.Calendar.getInstance(this.timeZone, this.locale);
-    }
-    
-    public GregorianCalendar(Locale locale, TimeZone timeZone) {
-        super(locale, timeZone);
-        
-        this.calendar = java.util.Calendar.getInstance(this.timeZone, this.locale);
-    }
-    
+
+    private final boolean[] weekend = new boolean[7];
+
     @Override
-    public int getYear(Date date) {
-        calendar.setTime(date);
-        return calendar.get(java.util.Calendar.YEAR);
+    public int getYear(LocalDate date) {
+        return date.getYear();
     }
 
     @Override
-    public int getMonth(Date date) {
-        calendar.setTime(date);
-        return calendar.get(java.util.Calendar.MONTH);
+    public int getMonth(LocalDate date) {
+        return date.getMonthValue();
     }
 
     @Override
-    public int getDayOfMonth(Date date) {
-        calendar.setTime(date);
-        return calendar.get(java.util.Calendar.DAY_OF_MONTH);
-    }
-
-    @Override
-    public int getDayOfWeek(Date date) {
-        calendar.setTime(date);
-        // Ensure Monday is number 0 and Sunday is number 6
-        return (calendar.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;
+    public int getDayOfMonth(LocalDate date) {
+        return date.getDayOfMonth();
     }
 
     @Override
     public String[] getMonthNames() {
-        return monthNames;
+        return MONTH_NAMES.clone();
     }
 
     @Override
     public String[] getWeekdayNames() {
-        return weekdayNames;
+        return WEEKDAY_NAMES.clone();
     }
 
-    @Override
-    public int getMonth(String monthName) throws CalendarException {
-        int retVal = 0;
-        for(String month : monthNames) {
-            if(month.equals(monthName)) return retVal;
-            retVal--;
-        }
-        
-        throw new CalendarException("Month " + monthName + " not found");
-    }
-    
-    @Override
-    public int getWeekday(String weekdayName) throws CalendarException {
-        int retVal = 0;
-        for(String weekday : weekdayNames) {
-            if(weekday.equals(weekdayName)) return retVal;
-            retVal++;
-        }
-        
-        throw new CalendarException("Weekday " + weekdayName + " not found");
-    }
-    
-    @Override
-    public boolean isUltimo(Date date) {
-        // TODO: Check if this should go into another class???
-        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
-    }
-
+    /**
+     * Defines whether a weekday belongs to the weekend.
+     *
+     * @param weekDay (int) the weekday from 1 (Monday) to 7 (Sunday)
+     * @param isWeekend (boolean) whether it belongs to the weekend
+     */
     @Override
     public void setWeekend(int weekDay, boolean isWeekend) {
-        this.weekend[weekDay] = isWeekend;
+        this.weekend[weekDay - 1] = isWeekend;
     }
 
     @Override
-    public boolean isWeekend(Date date) {
-        return this.weekend[this.getDayOfWeek(date)];
+    public boolean isWeekend(LocalDate date) {
+        return this.weekend[this.getDayOfWeek(date) - 1];
     }
-    
 }

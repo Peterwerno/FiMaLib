@@ -18,10 +18,8 @@
  */
 package org.fimalib.calc.cal.daycount;
 
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -47,10 +45,8 @@ public class DAct_365Test {
     public void tearDown() {
     }
 
-    protected Date getDate(String dateStringUK) throws ParseException {
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd", Locale.UK);
-        
-        return sdf.parse(dateStringUK);
+    protected LocalDate getDate(String dateString) {
+        return LocalDate.parse(dateString, DateTimeFormatter.BASIC_ISO_DATE);
     }
     
     public static final String[] startDates = new String[] {
@@ -98,12 +94,12 @@ public class DAct_365Test {
     
     
     @Test
-    public void testNominator() throws ParseException {
+    public void testNominator() {
         System.out.println("Testing DAct_365 daycount convention");
         
         for(int i=0; i<startDates.length; i++) {
-            Date startDate = getDate(startDates[i]);
-            Date endDate = getDate(endDates[i]);
+            LocalDate startDate = getDate(startDates[i]);
+            LocalDate endDate = getDate(endDates[i]);
             
             try {
                 double numerator = conv.getNumerator(startDate, endDate);

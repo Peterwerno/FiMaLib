@@ -18,7 +18,7 @@
  */
 package org.fimalib.calc.cal.daycount;
 
-import java.util.Date;
+import java.time.LocalDate;
 
 /**
  * This class impements the daycount convention "Act/365".
@@ -34,13 +34,13 @@ public class DAct_365 extends DAct_360 {
     /**
      * Returns the denominator "between the two dates"
      * 
-     * @param startDate (Date) the start date
-     * @param endDate (Date) the end date
+     * @param startDate (LocalDate) the start date
+     * @param endDate (LocalDate) the end date
      * @return the number of days in a year (double)
      * @throws DaycountException 
      */
     @Override
-    public double getDenominator(Date startDate, Date endDate) throws DaycountException {
+    public double getDenominator(LocalDate startDate, LocalDate endDate) throws DaycountException {
         return 365.0;
     }
 }

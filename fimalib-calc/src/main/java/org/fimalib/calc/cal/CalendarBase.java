@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2023 peter.
+ * Copyright (C) 2025 peter.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -18,41 +18,30 @@
  */
 package org.fimalib.calc.cal;
 
-import java.util.Date;
-import java.util.Locale;
-import java.util.TimeZone;
+import java.time.LocalDate;
 
 /**
- * This class is the base class for all calendar classes. 
- * 
+ * This class is the base class for all calendar classes.
+ *
  * A calendar implements the behaviour of a certain calendar, e.g. the julian,
- the gregorian, chinese, etc. calendars. It allows to define public holidays
- based on a non-gregorian calendar to be re-calculated into the gregorian
- calendar as implemented by java.util.Date and java.util.CalendarBase.
- * 
+ * the gregorian, islamic, etc. calendars. It allows to define public holidays
+ * based on a non-gregorian calendar.
+ *
+ * All dates are passed as java.time.LocalDate, i.e. as (gregorian) calendar
+ * days without time of day and time zone. Months are counted from 1 to 12 and
+ * weekdays from 1 (Monday) to 7 (Sunday), as in java.time.
+ *
  * @author Peter Werno
  */
 public abstract class CalendarBase {
-    protected Locale locale;
-    protected TimeZone timeZone;
-    
-    public CalendarBase() {
-        this.locale = Locale.getDefault();
-        this.timeZone = TimeZone.getDefault();
-    }
-    
-    public CalendarBase(Locale locale, TimeZone timeZone) {
-        this.locale = locale;
-        this.timeZone = timeZone;
-    }
-    
+
     /**
-     * Calculates the date of easter sunday for a given year.
-     * 
-     * @param year
-     * @return 
+     * Calculates the (gregorian) date of easter sunday for a given year.
+     *
+     * @param year (int) the year
+     * @return the date of easter sunday (LocalDate)
      */
-    public Date getEaster(int year) {
+    public LocalDate getEaster(int year) {
         int a = year % 19;
         int bc = (year + year/4) % 7;
         int k = year / 100;
@@ -61,71 +50,68 @@ public abstract class CalendarBase {
         int M = 15 - p + k - q;
         int N = 4 + k - q;
         int d = (19*a + M) % 30;
-        
         if((d == 29) || ((d == 28) && (a > 10))) d--;
-        
         int e = (35 + N - bc - d) % 7;
-        
-        java.util.Calendar cal = java.util.Calendar.getInstance(this.timeZone, this.locale);
-        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
-        cal.set(java.util.Calendar.MINUTE, 0);
-        cal.set(java.util.Calendar.SECOND, 0);
-        cal.set(java.util.Calendar.MILLISECOND, 0);
-        cal.set(java.util.Calendar.YEAR, year);
-        
-        if((d + e + 22) < 32) {
-            // Easter is on d + e + 22 of March
-            
-            cal.set(java.util.Calendar.MONTH, java.util.Calendar.MARCH);
-            cal.set(java.util.Calendar.DAY_OF_MONTH, d + e + 22);
+
+        // Easter is d + e days after March 22nd
+        return LocalDate.of(year, 3, 22).plusDays(d + e);
+    }
+
+    /**
+     * Checks if the date is the last day of a month in this calendar.
+     *
+     * @param date (LocalDate) the date
+     * @return whether the date is the last day of the month (boolean)
+     */
+    public boolean isUltimo(LocalDate date) {
+        return this.getMonth(date) != this.getMonth(date.plusDays(1));
+    }
+
+    /**
+     * Returns the number of the weekday.
+     *
+     * @param date (LocalDate) the date
+     * @return the weekday (int) from 1 (Monday) to 7 (Sunday)
+     */
+    public int getDayOfWeek(LocalDate date) {
+        return date.getDayOfWeek().getValue();
+    }
+
+    /**
+     * Returns the number of a month (1 to 12) for its name.
+     *
+     * @param monthName (String) the name as defined in getMonthNames
+     * @return the number of the month (int)
+     * @throws CalendarException if the name is unknown
+     */
+    public int getMonth(String monthName) throws CalendarException {
+        return indexOf(this.getMonthNames(), monthName, "Month");
+    }
+
+    /**
+     * Returns the number of a weekday (1 = Monday to 7 = Sunday) for its name.
+     *
+     * @param weekdayName (String) the name as defined in getWeekdayNames
+     * @return the number of the weekday (int)
+     * @throws CalendarException if the name is unknown
+     */
+    public int getWeekday(String weekdayName) throws CalendarException {
+        return indexOf(this.getWeekdayNames(), weekdayName, "Weekday");
+    }
+
+    private static int indexOf(String[] names, String name, String type) throws CalendarException {
+        for(int i=0; i<names.length; i++) {
+            if(names[i].equals(name)) return i + 1;
         }
-        else {
-            // Easter is on d + e - 9 of April
-            
-            cal.set(java.util.Calendar.MONTH, java.util.Calendar.APRIL);
-            cal.set(java.util.Calendar.DAY_OF_MONTH, d + e - 9);
-        }
-        
-        return cal.getTime();
+
+        throw new CalendarException(type + " " + name + " not found");
     }
-    
-    public int compare(Date date1, Date date2) {
-        int year1 = this.getYear(date1);
-        int year2 = this.getYear(date2);
-        
-        if(year1<year2) return -1;
-        if(year1>year2) return 1;
-        
-        int month1 = this.getMonth(date1);
-        int month2 = this.getMonth(date2);
-        
-        if(month1<month2) return -1;
-        if(month1>month2) return 1;
-        
-        int day1 = this.getDayOfMonth(date1);
-        int day2 = this.getDayOfMonth(date2);
-        
-        if(day1<day2) return -1;
-        if(day1>day2) return 1;
-        return 0;
-    }
-    
-    public boolean equals(Date date1, Date date2) {
-        return compare(date1, date2) == 0;
-    }
-    
-    
-    public abstract int getYear(Date date);
-    public abstract int getMonth(Date date);
-    public abstract int getDayOfMonth(Date date);
-    public abstract int getDayOfWeek(Date date);
-    public abstract boolean isUltimo(Date date);
+
+    public abstract int getYear(LocalDate date);
+    public abstract int getMonth(LocalDate date);
+    public abstract int getDayOfMonth(LocalDate date);
     public abstract String[] getMonthNames();
     public abstract String[] getWeekdayNames();
-    public abstract int getMonth(String monthName) throws CalendarException;
-    public abstract int getWeekday(String weekdayName) throws CalendarException;
     public abstract void setWeekend(int weekDay, boolean isWeekend);
-    public abstract boolean isWeekend(Date date);
-    
-    
+    public abstract boolean isWeekend(LocalDate date);
 }

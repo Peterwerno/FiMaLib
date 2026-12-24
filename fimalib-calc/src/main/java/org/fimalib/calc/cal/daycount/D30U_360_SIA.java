@@ -18,8 +18,8 @@
  */
 package org.fimalib.calc.cal.daycount;
 
-import java.util.Calendar;
-import java.util.Date;
+import java.time.LocalDate;
+import java.time.Month;
 
 /**
  * This class impements the daycount convention "30US/360 SIA".
@@ -29,90 +29,39 @@ import java.util.Date;
  * If month(startDate) = February and day(startDate) = lastday, then set day(startDate) = 30
  * 
  * If day(startDate) = 31, then day(startDate) is set to 30
- * If day(endDate) = 31, then day(endDate) is set to 30
+ * If day(endDate) = 31 and day(startDate) IN (30,31), then day(endDate) is set to 30
  * 
  * daycount = (year(endDate) - year(startDate)) * 360 + (month(endDate) - month(startDate)) * 30 + day(endDate) - day(startDate)
  *
  * @author peter
  */
 public class D30U_360_SIA extends D30_360_ISDA {
-    
+
     /**
      * This method checks if a given date is the "last day of February".
      * 
-     * @param date (Date) the date to check
+     * @param date (LocalDate) the date to check
      * @return whether this is the last day in february (boolean)
      */
-    public boolean isEndOfFebruary(Date date) {
-        
-        Calendar calTest = Calendar.getInstance();
-        calTest.setTime(date);
-        
-        if(calTest.get(Calendar.MONTH) == Calendar.FEBRUARY) {
-            calTest.add(Calendar.DATE, 1);
-            if(calTest.get(Calendar.MONTH) == Calendar.MARCH)
-                return true;
-        }
-        
-        return false;
+    public boolean isEndOfFebruary(LocalDate date) {
+        return (date.getMonth() == Month.FEBRUARY) && (date.getDayOfMonth() == date.lengthOfMonth());
     }
     
     @Override
-    public double getNumerator(Date startDate, Date endDate) throws DaycountException {
-        Calendar calStart = Calendar.getInstance();
-        Calendar calEnd = Calendar.getInstance();
-        
-        calStart.setTime(startDate);
-        calEnd.setTime(endDate);
-        
-        if(calStart.after(calEnd)) throw new DaycountException("Start date must be before or equal to end date!");
-        
-        int startDay = calStart.get(Calendar.DAY_OF_MONTH);
-        int startMonth = calStart.get(Calendar.MONTH);
-        int startYear = calStart.get(Calendar.YEAR);
-        int endDay = calEnd.get(Calendar.DAY_OF_MONTH);
-        int endMonth = calEnd.get(Calendar.MONTH);
-        int endYear = calEnd.get(Calendar.YEAR);
-        
+    public double getNumerator(LocalDate startDate, LocalDate endDate) throws DaycountException {
+        checkOrder(startDate, endDate);
+
+        int startDay = startDate.getDayOfMonth();
+        int endDay = endDate.getDayOfMonth();
+
         if(isEndOfFebruary(startDate)) {
-            if(isEndOfFebruary(endDate))
-                endDay = 30;
+            if(isEndOfFebruary(endDate)) endDay = 30;
             startDay = 30;
         }
-        
-        if(startDay > 30) startDay = 30;
-        if(endDay > 30) endDay = 30;
-        
-        int retVal = 0;
-        
-        if(startDay < endDay) {
-            retVal += endDay - startDay;
-            startDay = endDay;
-        }
-        else if(startDay > endDay) {
-            retVal += endDay - startDay + 30;
-            startMonth++;
-            startDay = endDay;
-        }
-        
-        while(startMonth != endMonth) {
-            if(startMonth == 11) {
-                startMonth = 0;
-                startYear++;
-            }
-            else {
-                startMonth++;
-            }
-            
-            retVal += 30;
-        }
-        
-        while(startYear < endYear) {
-            startYear++;
-            retVal += 360;
-        }
-        
-        return retVal;
-    }
 
+        if((endDay > 30) && (startDay >= 30)) endDay = 30;
+        if(startDay > 30) startDay = 30;
+
+        return days30360(startDate, startDay, endDate, endDay);
+    }
 }

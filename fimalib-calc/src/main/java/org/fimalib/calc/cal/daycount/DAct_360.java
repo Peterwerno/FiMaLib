@@ -18,7 +18,8 @@
  */
 package org.fimalib.calc.cal.daycount;
 
-import java.util.Date;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 
 /**
  * This class impements the daycount convention "Act/360".
@@ -35,31 +36,28 @@ public class DAct_360 extends BaseDaycountConvention implements DaycountConventi
     /**
      * Returns the numerator between the two dates
      * 
-     * @param startDate (Date) the start date
-     * @param endDate (Date) the end date
+     * @param startDate (LocalDate) the start date
+     * @param endDate (LocalDate) the end date
      * @return the number of days in the numerator (double)
      * @throws DaycountException 
      */
     @Override
-    public double getNumerator(Date startDate, Date endDate) throws DaycountException {
-        long endDay = endDate.getTime() / 86400000L;
-        long startDay = startDate.getTime() / 86400000L;
-
-        if(endDay<startDay) throw new DaycountException("End date must be after the start date");
+    public double getNumerator(LocalDate startDate, LocalDate endDate) throws DaycountException {
+        if(startDate.isAfter(endDate)) throw new DaycountException("Start date must be before or equal to end date!");
         
-        return (double)(endDay - startDay);
+        return ChronoUnit.DAYS.between(startDate, endDate);
     }
 
     /**
      * Returns the denominator "between the two dates"
      * 
-     * @param startDate (Date) the start date
-     * @param endDate (Date) the end date
+     * @param startDate (LocalDate) the start date
+     * @param endDate (LocalDate) the end date
      * @return the number of days in a year (double)
      * @throws DaycountException 
      */
     @Override
-    public double getDenominator(Date startDate, Date endDate) throws DaycountException {
+    public double getDenominator(LocalDate startDate, LocalDate endDate) throws DaycountException {
         return 360.0;
     }
     

@@ -18,7 +18,7 @@
  */
 package org.fimalib.calc.cal;
 
-import java.util.Date;
+import java.time.LocalDate;
 
 /**
  * This class implements a "holiday rule" as it is defined for a certain market.
@@ -46,8 +46,8 @@ import java.util.Date;
  */
 public abstract class HolidayRule {
     String description;
-    Date startDate;
-    Date endDate;
+    LocalDate startDate;
+    LocalDate endDate;
     
     /**
      * Creates a new instance of HolidayRule with no start- or enddate
@@ -62,10 +62,10 @@ public abstract class HolidayRule {
      * Creates a new instance of HolidayRule with start date and end date
      * given.
      * 
-     * @param startDate (Date) the start date
-     * @param endDate (Date) the end date
+     * @param startDate (LocalDate) the start date
+     * @param endDate (LocalDate) the end date
      */
-    public HolidayRule(Date startDate, Date endDate) {
+    public HolidayRule(LocalDate startDate, LocalDate endDate) {
         this.description = null;
         this.startDate = startDate;
         this.endDate = endDate;
@@ -87,10 +87,10 @@ public abstract class HolidayRule {
      * end date.
      * 
      * @param description (String) the description
-     * @param startDate (Date) the start date
-     * @param endDate (Date) the end date
+     * @param startDate (LocalDate) the start date
+     * @param endDate (LocalDate) the end date
      */
-    public HolidayRule(String description, Date startDate, Date endDate) {
+    public HolidayRule(String description, LocalDate startDate, LocalDate endDate) {
         this.description = description;
         this.startDate = startDate;
         this.endDate = endDate;
@@ -103,36 +103,36 @@ public abstract class HolidayRule {
     /**
      * Returns the start date
      * 
-     * @return the start date (Date)
+     * @return the start date (LocalDate)
      */
-    public Date getStartDate() {
+    public LocalDate getStartDate() {
         return startDate;
     }
 
     /**
      * Sets the start date
      * 
-     * @param startDate (Date) the new start date
+     * @param startDate (LocalDate) the new start date
      */
-    public void setStartDate(Date startDate) {
+    public void setStartDate(LocalDate startDate) {
         this.startDate = startDate;
     }
 
     /**
      * Returns the end date
      * 
-     * @return the end date (Date)
+     * @return the end date (LocalDate)
      */
-    public Date getEndDate() {
+    public LocalDate getEndDate() {
         return endDate;
     }
 
     /**
      * Sets the end date
      * 
-     * @param endDate (Date) the new end date
+     * @param endDate (LocalDate) the new end date
      */
-    public void setEndDate(Date endDate) {
+    public void setEndDate(LocalDate endDate) {
         this.endDate = endDate;
     }
     
@@ -161,9 +161,9 @@ public abstract class HolidayRule {
      * This is an abstract method that must be implemented by any non-abstract
      * subclass.
      * 
-     * @param date (Date) the date
+     * @param date (LocalDate) the date
      * @param calendar (CalendarBase) the fimalib calendar
      * @return if the date is a holiday (boolean)
      */
-    public abstract boolean isHoliday(Date date, CalendarBase calendar);
+    public abstract boolean isHoliday(LocalDate date, CalendarBase calendar);
 }

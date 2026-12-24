@@ -18,7 +18,7 @@
  */
 package org.fimalib.calc.cal.daycount;
 
-import java.util.Date;
+import java.time.LocalDate;
 
 /**
  * This interface describes all the methods that a Daycount convention
@@ -27,7 +27,7 @@ import java.util.Date;
  * @author peter
  */
 public interface DaycountConvention {
-    public double getFraction(Date startDate, Date endDate) throws DaycountException;
-    public double getNumerator(Date startDate, Date endDate) throws DaycountException;
-    public double getDenominator(Date startDate, Date endDate) throws DaycountException;
+    public double getFraction(LocalDate startDate, LocalDate endDate) throws DaycountException;
+    public double getNumerator(LocalDate startDate, LocalDate endDate) throws DaycountException;
+    public double getDenominator(LocalDate startDate, LocalDate endDate) throws DaycountException;
 }

@@ -18,8 +18,7 @@
  */
 package org.fimalib.calc.cal.daycount;
 
-import java.util.Calendar;
-import java.util.Date;
+import java.time.LocalDate;
 
 /**
  * This class impements the daycount convention "30/360 ISDA".
@@ -34,62 +33,48 @@ import java.util.Date;
  */
 public class D30_360_ISDA extends BaseDaycountConvention implements DaycountConvention {
 
-
     @Override
-    public double getNumerator(Date startDate, Date endDate) throws DaycountException {
-        Calendar calStart = Calendar.getInstance();
-        Calendar calEnd = Calendar.getInstance();
-        
-        calStart.setTime(startDate);
-        calEnd.setTime(endDate);
-        
-        if(calStart.after(calEnd)) throw new DaycountException("Start date must be before or equal to end date!");
-        
-        int startDay = calStart.get(Calendar.DAY_OF_MONTH);
-        int startMonth = calStart.get(Calendar.MONTH);
-        int startYear = calStart.get(Calendar.YEAR);
-        int endDay = calEnd.get(Calendar.DAY_OF_MONTH);
-        int endMonth = calEnd.get(Calendar.MONTH);
-        int endYear = calEnd.get(Calendar.YEAR);
-        
+    public double getNumerator(LocalDate startDate, LocalDate endDate) throws DaycountException {
+        checkOrder(startDate, endDate);
+
+        int startDay = startDate.getDayOfMonth();
+        int endDay = endDate.getDayOfMonth();
+
         if((endDay > 30) && (startDay >= 30)) endDay = 30;
         if(startDay > 30) startDay = 30;
-        
-        int retVal = 0;
-        
-        if(startDay < endDay) {
-            retVal += endDay - startDay;
-            startDay = endDay;
-        }
-        else if(startDay > endDay) {
-            retVal += endDay - startDay + 30;
-            startMonth++;
-            startDay = endDay;
-        }
-        
-        while(startMonth != endMonth) {
-            if(startMonth == 11) {
-                startMonth = 0;
-                startYear++;
-            }
-            else {
-                startMonth++;
-            }
-            
-            retVal += 30;
-        }
-        
-        while(startYear < endYear) {
-            startYear++;
-            retVal += 360;
-        }
-        
-        return retVal;
+
+        return days30360(startDate, startDay, endDate, endDay);
     }
 
     @Override
-    public double getDenominator(Date startDate, Date endDate) {
+    public double getDenominator(LocalDate startDate, LocalDate endDate) {
         return 360.0;
     }
-    
+
+    /**
+     * Checks that the start date is not after the end date.
+     *
+     * @param startDate (LocalDate) the start date
+     * @param endDate (LocalDate) the end date
+     * @throws DaycountException if the start date is after the end date
+     */
+    protected static void checkOrder(LocalDate startDate, LocalDate endDate) throws DaycountException {
+        if(startDate.isAfter(endDate)) throw new DaycountException("Start date must be before or equal to end date!");
+    }
+
+    /**
+     * Counts the days between two dates with 30 days per month, using the
+     * already adjusted days of month.
+     *
+     * @param startDate (LocalDate) the start date (year and month are used)
+     * @param startDay (int) the adjusted day of month of the start date
+     * @param endDate (LocalDate) the end date (year and month are used)
+     * @param endDay (int) the adjusted day of month of the end date
+     * @return the number of days (int)
+     */
+    protected static int days30360(LocalDate startDate, int startDay, LocalDate endDate, int endDay) {
+        return (endDate.getYear() - startDate.getYear()) * 360
+                + (endDate.getMonthValue() - startDate.getMonthValue()) * 30
+                + endDay - startDay;
+    }
 }

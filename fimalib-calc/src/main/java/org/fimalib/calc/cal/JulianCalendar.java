@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2023 peter.
+ * Copyright (C) 2025 peter.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -18,123 +18,49 @@
  */
 package org.fimalib.calc.cal;
 
-import java.util.Date;
-import java.util.Locale;
-import java.util.TimeZone;
+import java.time.LocalDate;
 
 /**
- * This class implements the Julian Calendar
- * 
+ * This class implements the julian calendar.
+ *
  * @author Peter Werno
  */
 public class JulianCalendar extends GregorianCalendar {
-    public static final int CALC_OFFSETS  = 40;
-    
-    static Date[] offsetDates;
-    static int[] offsetValues;
-    
-    /**
-     * Creates a new instance of JulianCalendar.
-     */
-    public JulianCalendar() {
-        super();
-        
-        setOffsets(this.locale, this.timeZone);
-    }
-    
-    /**
-     * Creates a new instance of JulianCalendar with given locale and timezone
-     * 
-     * @param locale (Locale) the locale
-     * @param timeZone (TimeZone) the time zone
-     */
-    public JulianCalendar(Locale locale, TimeZone timeZone) {
-        super(locale, timeZone);
-
-        setOffsets(this.locale, this.timeZone);
-    }
-    
-    /**
-     * Pre-calculates the offset dates for the Julian Calendar calculation
-     * 
-     * @param locale (Locale) the locale
-     * @param timeZone (TimeZone) the time zone
-     */
-    protected static void setOffsets(Locale locale, TimeZone timeZone) {
-        int year = 1700;
-        int offset = 11;
-        
-        offsetDates = new Date[CALC_OFFSETS];
-        offsetValues = new int[CALC_OFFSETS];
-        java.util.Calendar cal = java.util.Calendar.getInstance(timeZone, locale);
-        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
-        cal.set(java.util.Calendar.MINUTE, 0);
-        cal.set(java.util.Calendar.SECOND, 0);
-        cal.set(java.util.Calendar.MILLISECOND, 0);
-        cal.set(java.util.Calendar.MONTH, java.util.Calendar.FEBRUARY);
-        cal.set(java.util.Calendar.DAY_OF_MONTH, 28);
-        
-        for(int i=0; i<CALC_OFFSETS; i++) {
-            cal.set(java.util.Calendar.YEAR, year);
-            offsetDates[i] = cal.getTime();
-            offsetValues[i] = offset;
-            
-            year += 100;
-            offset++;
-            
-            if(((year/400)*400) == year)
-                year += 100;
-        }
-    }
-    
-    /**
-     * Calculates the julian date from a given (gregorian) date.
-     * 
-     * @param date (Date) the gregorian date
-     * @return the julian date (Date)
-     */
-    protected Date calcJulianDate(Date date) {
-        int last = 10;
-        for(int i=0; i<CALC_OFFSETS; i++) {
-            if(offsetDates[i].after(date)) break;
-            last = offsetValues[i];
-        }
-        
-        Date julianDate = new Date(date.getTime() - (long)last * 86400000L);
-        
-        return julianDate;
-    }
+    /** Days between the julian March 1st of the year -4800 and 1970-01-01. */
+    private static final long EPOCH_OFFSET = 2440588L + 32082L;
 
     /**
-     * Returns the julian year of the given gregorian date
-     * 
-     * @param date (Date) the gregorian date
-     * @return the julian year (int)
+     * Converts a date into year, month and day of the julian calendar.
+     *
+     * The calculation uses years starting on March 1st, so that the leap day is
+     * the last day of the year.
      */
+    private static int[] toJulian(LocalDate date) {
+        long days = date.toEpochDay() + EPOCH_OFFSET;
+        long year = Math.floorDiv(4 * days + 3, 1461L);
+        long dayOfYear = days - Math.floorDiv(1461L * year, 4L);
+        long month = (5 * dayOfYear + 2) / 153;
+        long day = dayOfYear - (153 * month + 2) / 5 + 1;
+
+        return new int[] {
+            (int)(year - 4800 + month / 10),
+            (int)(month + 3 - 12 * (month / 10)),
+            (int)day
+        };
+    }
+
     @Override
-    public int getYear(Date date) {
-        return super.getYear(calcJulianDate(date));
+    public int getYear(LocalDate date) {
+        return toJulian(date)[0];
     }
 
-    /**
-     * Returns the julian month of the given gregorian date
-     * 
-     * @param date (Date) the gregorian date
-     * @return the julian month (int)
-     */
     @Override
-    public int getMonth(Date date) {
-        return super.getMonth(calcJulianDate(date));
+    public int getMonth(LocalDate date) {
+        return toJulian(date)[1];
     }
 
-    /**
-     * Returns the julian day of month of the given gregorian date
-     * 
-     * @param date (Date) the gregorian date
-     * @return the julian day of month (int)
-     */
     @Override
-    public int getDayOfMonth(Date date) {
-        return super.getDayOfMonth(calcJulianDate(date));
+    public int getDayOfMonth(LocalDate date) {
+        return toJulian(date)[2];
     }
 }
