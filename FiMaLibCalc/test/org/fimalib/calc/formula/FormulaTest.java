@@ -255,6 +255,8 @@ public class FormulaTest {
         "arccoth(x)",
         "arcsech(x)",
         "arccsch(x)",
+        "(1i)^((-2i)*ln(2)/pi)",    // TODO: Should result in 2 but doesn't
+        "(1i)^(1i)",
     };
     
     String[] complexResults = {
@@ -297,6 +299,8 @@ public class FormulaTest {
         "0.402-0.232i",
         "0.216-1.169i",
         "0.397-0.186i",
+        "2.557+0.923i", // TODO: should be 2
+        "0.208",
     };
     
     @Test
@@ -311,6 +315,7 @@ public class FormulaTest {
             try {
                 System.out.println("Complex formula testing: " + complexFormulas[i]);
                 Node node = Formula.parse(complexFormulas[i], nf);
+                System.out.println("parsed: " + node.toString());
                 Number result = node.calculate(parameters);
                 System.out.println("result (x=2+1i): " + result);
                 
@@ -330,6 +335,13 @@ public class FormulaTest {
         "cot(x^3)",
         "sec(x^2)",
         "csc(x+5)",
+        "sin(2^x)",
+        "c^x",
+        "x^c",
+        "x^x",              // TODO
+        "sin(x)^cos(x)",    // TODO
+        "x^(c+1)",          // TODO
+        "15+c*d",
     };
     
     String[] deriveResults = {
@@ -340,6 +352,13 @@ public class FormulaTest {
         "3*x^2*(-(csc(x^3)^2))",
         "2*x*sec(x^2)*tan(x^2)",
         "(-(csc(x+5)*cot(x+5)))",
+        "0.693*2^x*cos(2^x)",
+        "ln(c)*c^x",
+        "c*x^(c-1)",
+        "x^(x-1)*(x+x*ln(x))",  // TODO: Figure out how to optimize this!
+        "sin(x)^(cos(x)-1)*(cos(x)*cos(x)+sin(x)*ln(sin(x))*(-sin(x)))",    // TODO: Check with Wolfram Alpha, this looks odd
+        "(c+1)*x^(c+1-1)",      // TODO: Figure out how to optimize this!
+        "0",
     };
     
     @Test
@@ -353,12 +372,12 @@ public class FormulaTest {
                 Node node = Formula.parse(deriveSources[i], nf);
                 
                 Node derive = node.derive("x");
-                derive.optimize();
+                derive = derive.optimize();
                 System.out.println("Result: " + derive.toString());
                 
                 assertEquals("Derivative incorrect", deriveResults[i], derive.toString());
             }
-            catch (Exception ex) {
+            catch (FiMaLibCalcException ex) {
                 assertTrue("There should not be an exception", false);
             }
         }

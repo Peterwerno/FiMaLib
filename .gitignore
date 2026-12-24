@@ -21,3 +21,12 @@
 
 # virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
+/FiMaLibCalc/nbproject/private/
+/FiMaLibDB/nbproject/private/
+/FiMaLibUsers/nbproject/private/
+/FiMaLibDB/build/
+/FiMaLibCalc/build/
+/FiMaLibScript/nbproject/private/
+/FiMaLibCalc/dist/
+/FiMaLibUserAdmin/nbproject/private/
+/FiMaLibUserAdmin/build/

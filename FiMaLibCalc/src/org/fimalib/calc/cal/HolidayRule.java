@@ -45,6 +45,7 @@ import java.util.Date;
  * @author Peter Werno
  */
 public abstract class HolidayRule {
+    String description;
     Date startDate;
     Date endDate;
     
@@ -52,6 +53,7 @@ public abstract class HolidayRule {
      * Creates a new instance of HolidayRule with no start- or enddate
      */
     public HolidayRule() {
+        this.description = null;
         this.startDate = null;
         this.endDate = null;
     }
@@ -64,6 +66,32 @@ public abstract class HolidayRule {
      * @param endDate (Date) the end date
      */
     public HolidayRule(Date startDate, Date endDate) {
+        this.description = null;
+        this.startDate = startDate;
+        this.endDate = endDate;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRule with only the description string
+     * 
+     * @param description (String) the description
+     */
+    public HolidayRule(String description) {
+        this.description = description;
+        this.startDate = null;
+        this.endDate = null;
+    }
+    
+    /**
+     * Creates a new instance of HolidayRule with description, start date and
+     * end date.
+     * 
+     * @param description (String) the description
+     * @param startDate (Date) the start date
+     * @param endDate (Date) the end date
+     */
+    public HolidayRule(String description, Date startDate, Date endDate) {
+        this.description = description;
         this.startDate = startDate;
         this.endDate = endDate;
     }
@@ -109,6 +137,24 @@ public abstract class HolidayRule {
     }
     
     /**
+     * Returns the description
+     * 
+     * @return the description (String)
+     */
+    public String getDescription() {
+        return this.description;
+    }
+    
+    /**
+     * Sets the description
+     * 
+     * @param description (String) the new description
+     */
+    public void setDescription(String description) {
+        this.description = description;
+    }
+    
+    /**
      * Returns if a given date is a holiday according to the holiday rule and
      * the given calendar.
      * 
@@ -116,8 +162,8 @@ public abstract class HolidayRule {
      * subclass.
      * 
      * @param date (Date) the date
-     * @param calendar (Calendar) the fimalib calendar
+     * @param calendar (CalendarBase) the fimalib calendar
      * @return if the date is a holiday (boolean)
      */
-    public abstract boolean isHoliday(Date date, Calendar calendar);
+    public abstract boolean isHoliday(Date date, CalendarBase calendar);
 }

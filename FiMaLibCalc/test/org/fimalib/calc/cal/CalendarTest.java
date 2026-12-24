@@ -180,7 +180,7 @@ public class CalendarTest {
     @Test
     public void easterFunctionTest() {
         System.out.println("Testing easter calculation from 1980-2099");
-        Calendar cal = new GregorianCalendar(Locale.UK, TimeZone.getTimeZone("GMT"));
+        CalendarBase cal = new GregorianCalendar(Locale.UK, TimeZone.getTimeZone("GMT"));
         
         for(int i=0; i<easterTimes.length; i++) {
             Date date = cal.getEaster(i + 1980);

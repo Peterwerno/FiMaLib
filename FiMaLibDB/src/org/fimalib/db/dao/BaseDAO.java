@@ -152,6 +152,7 @@ public class BaseDAO {
      * 
      * @param tableName (String) the name of the table
      * @param fieldNames (String[]) the list of the field names
+     * @param isAutoNumber (boolean[]) flag if a field is auto numbered
      * @param insertAllFields (boolean) wether or not to also insert all "pk"-fields
      * @return the SQL command string
      */
@@ -193,10 +194,10 @@ public class BaseDAO {
         StringBuilder sb = new StringBuilder("UPDATE ").append(tableName).append(" SET ");
         boolean first = true;
         
-        for(int i=0; i<fieldNames.length; i++) {
-            if(!fieldNames[i].startsWith("pk")) {
+        for(String fieldName : fieldNames) {
+            if(!fieldName.startsWith("pk")) {
                 if(!first) sb.append(", ");
-                sb.append(fieldNames[i]).append(" = ?");
+                sb.append(fieldName).append(" = ?");
                 first = false;
             }
         }
@@ -204,10 +205,10 @@ public class BaseDAO {
         sb.append(" WHERE ");
         
         first = true;
-        for(int i=0; i<fieldNames.length; i++) {
-            if(fieldNames[i].startsWith("pk")) {
+        for(String fieldName : fieldNames) {
+            if(fieldName.startsWith("pk")) {
                 if(!first) sb.append(" AND ");
-                sb.append(fieldNames[i]).append(" = ?");
+                sb.append(fieldName).append(" = ?");
                 first = false;
             }
         }
@@ -226,10 +227,10 @@ public class BaseDAO {
         StringBuilder sb = new StringBuilder("DELETE FROM ").append(tableName).append(" WHERE ");
         boolean first = true;
         
-        for(int i=0; i<fieldNames.length; i++) {
-            if(fieldNames[i].startsWith("pk")) {
+        for(String fieldName : fieldNames) {
+            if(fieldName.startsWith("pk")) {
                 if(!first) sb.append(" AND ");
-                sb.append(fieldNames[i]).append(" = ?");
+                sb.append(fieldName).append(" = ?");
                 first = false;
             }
         }
@@ -438,16 +439,16 @@ public class BaseDAO {
                     case Types.BOOLEAN:
                         m = bean.getClass().getDeclaredMethod(getMethodName(fieldNames[i], fieldTypes[i], true));
                         Boolean bVal = (Boolean)m.invoke(bean);
-                        ps.setInt(position++, bVal.booleanValue()?1:0);
+                        ps.setInt(position++, bVal?1:0);
                         break;
                         
                     case Types.INTEGER:
                         m = bean.getClass().getDeclaredMethod(getMethodName(fieldNames[i], fieldTypes[i], true));
                         Integer iVal = (Integer)m.invoke(bean);
-                        if(isNullable[i] && (iVal.intValue() == 0))
+                        if(isNullable[i] && (iVal == 0))
                             ps.setNull(position++, Types.INTEGER);
                         else
-                            ps.setInt(position++, iVal.intValue());
+                            ps.setInt(position++, iVal);
                         break;
                         
                     case Types.FLOAT:
@@ -456,7 +457,7 @@ public class BaseDAO {
                         if(isNullable[i] && (dVal.isNaN()))
                             ps.setNull(position++, Types.FLOAT);
                         else
-                            ps.setDouble(position++, dVal.doubleValue());
+                            ps.setDouble(position++, dVal);
                         break;
 
                     case Types.VARCHAR:
@@ -499,16 +500,16 @@ public class BaseDAO {
                     case Types.BOOLEAN:
                         m = bean.getClass().getDeclaredMethod(getMethodName(fieldNames[i], fieldTypes[i], true));
                         Boolean bVal = (Boolean)m.invoke(bean);
-                        ps.setInt(position++, bVal.booleanValue()?1:0);
+                        ps.setInt(position++, bVal?1:0);
                         break;
                         
                     case Types.INTEGER:
                         m = bean.getClass().getDeclaredMethod(getMethodName(fieldNames[i], fieldTypes[i], true));
                         Integer iVal = (Integer)m.invoke(bean);
-                        if(isNullable[i] && (iVal.intValue() == 0))
+                        if(isNullable[i] && (iVal == 0))
                             ps.setNull(position++, Types.INTEGER);
                         else
-                            ps.setInt(position++, iVal.intValue());
+                            ps.setInt(position++, iVal);
                         break;
                         
                     case Types.FLOAT:
@@ -517,7 +518,7 @@ public class BaseDAO {
                         if(isNullable[i] && (dVal.isNaN()))
                             ps.setNull(position++, Types.FLOAT);
                         else
-                            ps.setDouble(position++, dVal.doubleValue());
+                            ps.setDouble(position++, dVal);
                         break;
 
                     case Types.VARCHAR:
@@ -581,16 +582,16 @@ public class BaseDAO {
                     case Types.BOOLEAN:
                         m = bean.getClass().getDeclaredMethod(getMethodName(fieldNames[i], fieldTypes[i], true));
                         Boolean bVal = (Boolean)m.invoke(bean);
-                        ps.setInt(position++, bVal.booleanValue()?1:0);
+                        ps.setInt(position++, bVal?1:0);
                         break;
                         
                     case Types.INTEGER:
                         m = bean.getClass().getDeclaredMethod(getMethodName(fieldNames[i], fieldTypes[i], true));
                         Integer iVal = (Integer)m.invoke(bean);
-                        if(isNullable[i] && (iVal.intValue() == 0))
+                        if(isNullable[i] && (iVal == 0))
                             ps.setNull(position++, Types.INTEGER);
                         else
-                            ps.setInt(position++, iVal.intValue());
+                            ps.setInt(position++, iVal);
                         break;
                         
                     case Types.FLOAT:
@@ -599,7 +600,7 @@ public class BaseDAO {
                         if(isNullable[i] && (dVal.isNaN()))
                             ps.setNull(position++, Types.FLOAT);
                         else
-                            ps.setDouble(position++, dVal.doubleValue());
+                            ps.setDouble(position++, dVal);
                         break;
 
                     case Types.VARCHAR:
@@ -660,19 +661,19 @@ public class BaseDAO {
                     case Types.BOOLEAN:
                         m = bean.getClass().getDeclaredMethod(getMethodName(fieldNames[i], fieldTypes[i], true));
                         Boolean bVal = (Boolean)m.invoke(bean);
-                        ps.setInt(position++, bVal.booleanValue()?1:0);
+                        ps.setInt(position++, bVal?1:0);
                         break;
                         
                     case Types.INTEGER:
                         m = bean.getClass().getDeclaredMethod(getMethodName(fieldNames[i], fieldTypes[i], true));
                         Integer iVal = (Integer)m.invoke(bean);
-                        ps.setInt(position++, iVal.intValue());
+                        ps.setInt(position++, iVal);
                         break;
                         
                     case Types.FLOAT:
                         m = bean.getClass().getDeclaredMethod(getMethodName(fieldNames[i], fieldTypes[i], true));
                         Double dVal = (Double)m.invoke(bean);
-                        ps.setDouble(position++, dVal.doubleValue());
+                        ps.setDouble(position++, dVal);
                         break;
 
                     case Types.VARCHAR:
@@ -731,16 +732,16 @@ public class BaseDAO {
                 case Types.BOOLEAN:
                     m = bean.getClass().getDeclaredMethod(getMethodName(fieldNames[i], fieldTypes[i], true));
                     Boolean bVal = (Boolean)m.invoke(bean);
-                    ps.setInt(position++, bVal.booleanValue()?1:0);
+                    ps.setInt(position++, bVal?1:0);
                     break;
 
                 case Types.INTEGER:
                     m = bean.getClass().getDeclaredMethod(getMethodName(fieldNames[i], fieldTypes[i], true));
                     Integer iVal = (Integer)m.invoke(bean);
-                    if(isNullable[i] && (iVal.intValue() == 0))
+                    if(isNullable[i] && (iVal == 0))
                         ps.setNull(position++, Types.INTEGER);
                     else
-                        ps.setInt(position++, iVal.intValue());
+                        ps.setInt(position++, iVal);
                     break;
 
                 case Types.FLOAT:
@@ -749,7 +750,7 @@ public class BaseDAO {
                     if(isNullable[i] && (dVal.isNaN()))
                         ps.setNull(position++, Types.FLOAT);
                     else
-                        ps.setDouble(position++, dVal.doubleValue());
+                        ps.setDouble(position++, dVal);
                     break;
 
                 case Types.VARCHAR:
