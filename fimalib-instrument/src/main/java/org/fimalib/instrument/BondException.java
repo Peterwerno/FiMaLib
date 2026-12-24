@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2023 peter.
+ * Copyright (C) 2026 Peter Werno.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -19,10 +19,12 @@
 package org.fimalib.instrument;
 
 /**
- * The Currency class implements the structures of a currency.
+ * This exception is thrown if a bond cannot be valued.
  * 
  * @author Peter Werno
  */
-public class Currency extends Instrument {
-    
+public class BondException extends org.fimalib.calc.FiMaLibCalcException {
+    public BondException(String msg) {
+        super(msg);
+    }
 }

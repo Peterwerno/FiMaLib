@@ -30,4 +30,23 @@ public interface DaycountConvention {
     public double getFraction(LocalDate startDate, LocalDate endDate) throws DaycountException;
     public double getNumerator(LocalDate startDate, LocalDate endDate) throws DaycountException;
     public double getDenominator(LocalDate startDate, LocalDate endDate) throws DaycountException;
+
+    /**
+     * Returns the fraction of a year for which interest accrues between two
+     * dates within one (regular) coupon period.
+     * 
+     * Most conventions only depend on the two dates. Conventions that also
+     * depend on the coupon period, such as Act/Act ICMA, override this method.
+     * 
+     * @param startDate (LocalDate) the date from which interest accrues
+     * @param endDate (LocalDate) the date until which interest accrues
+     * @param periodStart (LocalDate) the start of the regular coupon period
+     * @param periodEnd (LocalDate) the end of the regular coupon period
+     * @param frequency (int) the number of coupon periods per year
+     * @return the fraction of a year (double)
+     * @throws DaycountException
+     */
+    public default double getAccrualFraction(LocalDate startDate, LocalDate endDate, LocalDate periodStart, LocalDate periodEnd, int frequency) throws DaycountException {
+        return getFraction(startDate, endDate);
+    }
 }

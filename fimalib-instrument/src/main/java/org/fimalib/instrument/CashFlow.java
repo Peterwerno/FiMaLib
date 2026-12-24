@@ -18,7 +18,8 @@
  */
 package org.fimalib.instrument;
 
-import java.util.Date;
+import java.time.LocalDate;
+import java.util.Currency;
 
 /**
  * The CashFlow class implements a single cash flow information.
@@ -26,17 +27,17 @@ import java.util.Date;
  * @author Peter Werno
  */
 public class CashFlow extends Instrument {
-    Date cashFlowDate;
+    LocalDate cashFlowDate;
     double cashFlow;
     Currency currency;
     
-    public CashFlow(Date cashFlowDate, double cashFlow, Currency currency) {
+    public CashFlow(LocalDate cashFlowDate, double cashFlow, Currency currency) {
         this.cashFlowDate = cashFlowDate;
         this.cashFlow = cashFlow;
         this.currency = currency;
     }
 
-    public Date getCashFlowDate() {
+    public LocalDate getCashFlowDate() {
         return cashFlowDate;
     }
 

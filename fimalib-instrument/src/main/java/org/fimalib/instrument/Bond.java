@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2023 peter.
+ * Copyright (C) 2026 Peter Werno.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -18,16 +18,23 @@
  */
 package org.fimalib.instrument;
 
-import java.util.ArrayList;
+import java.time.LocalDate;
+import java.util.List;
+import org.fimalib.calc.cal.daycount.DaycountException;
 
 /**
- * This class is the root class for various types of bonds. It should be extended
- * by implementations of concrete types of bond.
+ * This class is the base class for all bonds.
  * 
  * @author Peter Werno
  */
-public class Bond extends Instrument {
-    public ArrayList<CashFlow> getCashFlows() {
-        return null; // TODO
-    }
+public abstract class Bond extends Instrument {
+    /**
+     * Returns the cash flows that a buyer receives after a settlement date, in
+     * chronological order and per 100 units of nominal value.
+     * 
+     * @param settlementDate (LocalDate) the settlement date
+     * @return the cash flows (List of CashFlow)
+     * @throws DaycountException if a coupon cannot be calculated
+     */
+    public abstract List<CashFlow> getCashFlows(LocalDate settlementDate) throws DaycountException;
 }
