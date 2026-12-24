@@ -1,2 +1,49 @@
 # FiMaLib
-Financial Mathematics Library - the open source financial maths library and market data database system 
+
+Financial Mathematics Library – the open source financial maths library and market data database system.
+
+## Modules
+
+| Module | Contents |
+| --- | --- |
+| `fimalib-calc` | Numbers, matrices, formula parser, calendars and holiday rules, daycount conventions |
+| `fimalib-instrument` | Yield curves (linear, cubic splines) and valuation of fixed rate bonds |
+| `FiMaLibDB` | Old database layer (NetBeans project), not part of the Maven build, to be replaced |
+
+The calculation modules must not depend on a database. Data access will be a separate module on top of them.
+
+## Build
+
+Requires Java 17 or later and Maven.
+
+    mvn verify
+
+## Example
+
+```java
+FixedRateBond bond = new FixedRateBond(
+        Currency.getInstance("EUR"),
+        LocalDate.of(2024, 2, 15), LocalDate.of(2034, 2, 15),
+        0.022, 1, new DAct_Act_ICMA());
+
+LocalDate settlement = LocalDate.of(2026, 6, 1);
+
+double yield = bond.getYield(settlement, 97.50);
+double accrued = bond.getAccruedInterest(settlement);
+double duration = bond.getModifiedDuration(settlement, yield);
+```
+
+Rates and yields are decimal numbers (0.022 = 2.2%), prices are per 100 nominal.
+
+## Conventions
+
+- Dates are `java.time.LocalDate`. Months count from 1 to 12, weekdays from 1 (Monday) to 7 (Sunday).
+- Yields are ICMA yields, compounded with the coupon frequency.
+
+## Known issues
+
+- The formula parser does not support scientific notation: `1e-3` is evaluated as -2 instead of 0.001.
+
+## License
+
+LGPL 2.1 or later, see [LICENSE](LICENSE).
