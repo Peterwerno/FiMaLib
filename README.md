@@ -8,6 +8,8 @@ Financial Mathematics Library – the open source financial maths library and ma
 | --- | --- |
 | `fimalib-calc` | Numbers, matrices, formula parser, calendars and holiday rules, daycount conventions |
 | `fimalib-instrument` | Yield curves (linear, cubic splines) and valuation of fixed rate bonds |
+| `fimalib-script` | [XML based script language](fimalib-script/README.md) with formulas, variables, conditions and loops |
+| `fimalib-simulation` | Monte Carlo simulation as a building block of the script language |
 | `FiMaLibDB` | Old database layer (NetBeans project), not part of the Maven build, to be replaced |
 
 The calculation modules must not depend on a database. Data access will be a separate module on top of them.
@@ -42,7 +44,7 @@ Rates and yields are decimal numbers (0.022 = 2.2%), prices are per 100 nominal.
 
 ## Known issues
 
-- The formula parser does not support scientific notation: `1e-3` is evaluated as -2 instead of 0.001.
+- The formula parser in `fimalib-calc` does not support scientific notation: `1e-3` is evaluated as -2 instead of 0.001. The script language has a parser of its own without this error.
 
 ## License
 
