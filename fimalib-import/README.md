@@ -56,7 +56,7 @@ Find the records that need attention:
 | `Euro area government zero curve, all ratings, ECB` | zero | continuous | Svensson parameters |
 | `US Treasury par curve` | par | semiannual | points from 1 month to 30 years |
 
-- **Par rates are not zero rates.** The rates of the US Treasury are yields of bonds at par with semiannual coupons and must not be used for discounting. The Bundesbank and the ECB publish par rates too, they are not imported.
+- **Par rates are not zero rates.** The rates of the US Treasury are yields of bonds at par with semiannual coupons and must not be used for discounting. Scripts derive [zero rates](../fimalib-marketdata/README.md#zero-rates-from-par-rates) from them. The Bundesbank and the ECB publish par rates too, they are not imported.
 - **Compounding:** The ECB states continuous compounding. The Bundesbank does not state it with the data. Annual compounding follows from its own par rates, which match the zero rates only with annual compounding. For 10 years, the difference is within the rounding on 99% of the days from 1997 to August 2026 and at most 0.016 percentage points, but up to 0.17 with continuous compounding.
 - **Units:** Rates and beta are stored as decimal numbers with 12 decimals, tau in years. Terms are converted to dates with Act/365.
 - **Range:** The formula of Svensson gives a rate for every term. The Bundesbank uses securities with at least 3 months to maturity, the ECB publishes 3 months to 30 years. Rates outside of this range have no basis in the market.

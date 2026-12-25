@@ -293,7 +293,6 @@ public class MarketDataTest {
         assertEquals(0.03, curve("zeroRate of='22' term='5'"), EPSILON);
         assertEquals(Math.exp(0.03) - 1, curve("zeroRate of='22' term='5' compounding='`annual`'"), EPSILON);
 
-        assertFails("Par curve has par rates, but zero rates are needed", () -> curve("zeroRate of='21' term='2'"));
         assertFails("Zero curve has zero rates, but par rates are needed", () -> curve("parRate of='20' term='2'"));
         assertFails("Instrument 10 is not a curve", () -> curve("zeroRate of='10' term='2'"));
         assertFails("The term must be greater than 0", () -> curve("zeroRate of='20' term='0'"));
@@ -313,7 +312,6 @@ public class MarketDataTest {
         assertEquals(1, curve("discountFactor of='20' to='d'"));
         assertEquals(Math.exp(-0.03 * 730 / 365), curve("discountFactor of='22' to='d + 730'"), EPSILON);
         assertFails("Zero curve: ", () -> curve("discountFactor of='20' to='d - 1'"));
-        assertFails("zero rates are needed", () -> curve("discountFactor of='21' to='d + 730'"));
     }
 
     @Test
@@ -377,7 +375,43 @@ public class MarketDataTest {
 
         assertFails("Bond 2035: ", () -> curve("bondPrice of='10' curve='22' spread='1e9'"));
         assertFails("Bond 2035 is in EUR, but Dollar curve in USD", () -> curve("bondPrice of='10' curve='25'"));
-        assertFails("Par curve has par rates, but zero rates are needed", () -> curve("bondPrice of='10' curve='21'"));
+    }
+
+    /**
+     * Curve 21 has the par rates 3% for 1 year and 4% for 3 years with
+     * semiannual coupons and no extrapolation.
+     */
+    @Test
+    public void testZeroRatesFromParRates() {
+        // The bond for 1 year: the coupon after 6 months is discounted with the constant first rate
+        double first = curve("discountFactor of='21' to='date(`2027-06-21`)'");
+        double second = curve("discountFactor of='21' to='date(`2027-12-21`)'");
+        assertEquals(1, 0.015 * first + 1.015 * second, 1e-11);
+
+        // The bond for 3 years
+        double sum = 0;
+        for (String date : List.of("2027-06-21", "2027-12-21", "2028-06-21", "2028-12-21", "2029-06-21", "2029-12-21")) {
+            sum += 0.02 * curve("discountFactor of='21' to='date(`" + date + "`)'");
+        }
+        double last = curve("discountFactor of='21' to='date(`2029-12-21`)'");
+        assertEquals(1, sum + last, 1e-11);
+
+        // 3 years are 1096 days, the compounding is that of the par rates
+        double rate = curve("zeroRate of='21' term='3'");
+        assertEquals(last, Math.pow(1 + rate / 2, -2 * 1096 / 365.0), EPSILON);
+        assertTrue(rate > 0.04);
+        assertEquals(2 * Math.log(1 + rate / 2), curve("zeroRate of='21' term='3' compounding='`continuous`'"), EPSILON);
+        assertEquals(0.04, curve("parRate of='21' term='3'"), EPSILON);
+
+        // The bill matures before the first term, settlement is on 23 December 2026
+        double firstRate = curve("zeroRate of='21' term='1'");
+        double price = curve("bondPrice of='11' curve='21'");
+        assertEquals(100 * Math.pow(1 + firstRate / 2, -2 * 84 / 365.0), price, 1e-9);
+        assertEquals(0.01, curve("bondSpread of='11' curve='21' price='" + curve("bondPrice of='11' curve='21' spread='0.01'") + "'"), 1e-10);
+
+        assertFails("Par curve: No zero rate for 2030-06-21, only until 2029-12-21", () -> curve("zeroRate of='21' term='3.5'"));
+        assertFails("Bond 2035: No zero rate for", () -> curve("bondPrice of='10' curve='21'"));
+        assertFails("The term must be greater than 0", () -> curve("zeroRate of='21' term='0'"));
     }
 
     // ---- Connection ----

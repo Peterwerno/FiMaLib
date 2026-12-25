@@ -291,12 +291,12 @@ final class MarketDataCompiler {
         Expression term = compiler.formula(element, "term", Type.DOUBLE);
         Expression compounding = compiler.formula(element, "compounding", Type.STRING);
         return this.curveValue(element, compiler, (frame, data, curve) ->
-                curve.zeroRate(term.number(frame), string(compounding, frame)));
+                curve.zeroRate(data.getTradeDate(), term.number(frame), string(compounding, frame)));
     }
 
     private Statement parRate(ScriptElement element, ScriptCompiler compiler) {
         Expression term = compiler.formula(element, "term", Type.DOUBLE);
-        return this.curveValue(element, compiler, (frame, data, curve) -> curve.rate(CurveData.PAR, term.number(frame)));
+        return this.curveValue(element, compiler, (frame, data, curve) -> curve.parRate(term.number(frame)));
     }
 
     private Statement discountFactor(ScriptElement element, ScriptCompiler compiler) {

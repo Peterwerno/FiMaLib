@@ -62,10 +62,10 @@ Attributes in *italics* name variables that receive a result. They have to exist
 | `<quotes of from to ...>` *dates values* | Reads the prices of a period into two lists. Without `to` it ends on the trade date |
 | `<bondYield of price source>` *into settlement accrued* | Calculates the yield of a clean price |
 | `<bondPrice of yield source>` *into settlement accrued* | Calculates the clean price of a yield |
-| `<bondPrice of curve spread source>` *into settlement accrued* | Calculates the clean price with a zero curve. The optional `spread` is added to all zero rates |
-| `<bondSpread of price curve source>` *into settlement accrued* | Calculates the spread over a zero curve (z-spread) of a clean price |
+| `<bondPrice of curve spread source>` *into settlement accrued* | Calculates the clean price with a curve. The optional `spread` is added to all zero rates |
+| `<bondSpread of price curve source>` *into settlement accrued* | Calculates the spread over the zero rates of a curve (z-spread) of a clean price |
 | `<curve of>` *name currency kind compounding date* | Reads what a curve consists of, `kind` is `zero` or `par` |
-| `<zeroRate of term compounding>` *into date* | Reads the zero rate for a term in years. `compounding` converts it to `'annual'` or `'continuous'`, otherwise it is as published |
+| `<zeroRate of term compounding>` *into date* | Reads the zero rate for a term in years, or derives it from par rates. `compounding` converts it to `'annual'`, `'semiannual'` or `'continuous'`, otherwise it is that of the curve |
 | `<parRate of term>` *into date* | Reads the par rate for a term in years |
 | `<discountFactor of to>` *into date* | Calculates the discount factor from the trade date to another date |
 
@@ -92,12 +92,20 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 
 ### Curves
 
-- Zero and par curves are not mixed. `zeroRate`, `discountFactor` and the valuation of bonds fail with a par curve such as that of the US Treasury, `parRate` fails with a zero curve.
+- Par rates are never used for discounting. With a par curve such as that of the US Treasury, `zeroRate`, `discountFactor`, `bondPrice` and `bondSpread` use the zero rates derived from it (see below). `parRate` returns the published par rate and fails with a zero curve.
 - Curves with the parameters of Svensson have a rate for every term, but see the [range](../fimalib-import/README.md#curves) of the source. Between points the rates are interpolated linearly. Outside of the points the script fails, unless the definition of the curve says `flat`.
 - `source`, `quality` and `maxAge` have the same meaning as for prices. In `bondPrice` and `bondSpread` they are called `curveSource`, `curveQuality` and `curveMaxAge`, because `source` is the source of the bond.
 - If an older curve is used because of `maxAge`, its rates count from the trade date.
 - A spread has the compounding of its curve. Spreads over curves with different compounding cannot be compared directly.
 - The currencies of bond and curve must be the same.
+
+#### Zero rates from par rates
+
+- The zero rates are chosen so that bonds with the par rates as their coupons are worth 100 on the trade date. The coupons are annual or semiannual, as the compounding of the curve, with Act/Act ICMA.
+- The zero rates have the same compounding as the par rates. This is also the compounding of a spread.
+- Between the published terms, the zero rates are interpolated with cubic splines. Where many terms are missing, the result depends on this choice: with typical rates of the US Treasury, linear interpolation gives a zero rate for 25 years that differs by about 5 to 12 basis points. `parRate` interpolates the par rates linearly, as before.
+- Before the first term, the zero rate is constant. After the last term, the script fails unless the definition of the curve says `flat`.
+- The derived rates are not stored in the database and are not published by the source.
 
 ### Repeating a calculation
 
@@ -114,7 +122,6 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 
 ## Known gaps
 
-- US bonds cannot be valued with a curve, because zero rates have not been derived from the par rates of the US Treasury.
 - Curves with cubic splines, forward rates and histories of curves are not supported yet.
 - Single trades (`tblPriceObservations`) and results of auctions cannot be read yet.
 - Reading licensed data is not recorded in `tblAccessLog`, and runs are not recorded in `tblRuns`.
