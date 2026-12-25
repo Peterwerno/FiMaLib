@@ -7,7 +7,7 @@ Financial Mathematics Library – the open source financial maths library and ma
 | Module | Contents |
 | --- | --- |
 | `fimalib-calc` | Numbers, matrices, formula parser, calendars and holiday rules, daycount conventions |
-| `fimalib-instrument` | Yield curves (linear, cubic splines) and valuation of fixed rate bonds |
+| `fimalib-instrument` | Yield curves (linear, cubic splines) and valuation of fixed rate bonds with a yield or a zero curve |
 | `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB |
 | `FiMaLibDB` | Old database layer (NetBeans project), not part of the Maven build, to be replaced |
 
@@ -34,12 +34,24 @@ double accrued = bond.getAccruedInterest(settlement);
 double duration = bond.getModifiedDuration(settlement, yield);
 ```
 
+With a zero curve, e.g. from published zero rates, and a market price:
+
+```java
+ZeroCurve curve = new ZeroCurve(zeroRates, tradeDate,
+        new CubicSplinesInterpolator(new DAct_365(), LinearCurveInterpolatorExtrapolator.EXTRAPOLATE_CONSTANT),
+        new DAct_365(), Compounding.CONTINUOUS);
+
+double price = bond.getCleanPrice(settlement, curve, 0.0);
+double spread = bond.getZSpread(settlement, curve, 97.50);
+```
+
 Rates and yields are decimal numbers (0.022 = 2.2%), prices are per 100 nominal.
 
 ## Conventions
 
 - Dates are `java.time.LocalDate`. Months count from 1 to 12, weekdays from 1 (Monday) to 7 (Sunday).
 - Yields are ICMA yields, compounded with the coupon frequency.
+- Z-spreads are added to the zero rates, in the compounding of the curve.
 
 ## Known issues
 

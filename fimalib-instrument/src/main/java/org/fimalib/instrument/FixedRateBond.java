@@ -158,14 +158,7 @@ public class FixedRateBond extends Bond {
         return cashFlows;
     }
 
-    /**
-     * Returns the interest accrued since the last coupon date.
-     * 
-     * @param settlementDate (LocalDate) the settlement date
-     * @return the accrued interest per 100 nominal (double)
-     * @throws DaycountException if the accrued interest cannot be calculated
-     * @throws BondException if the settlement date is outside of the bond's life
-     */
+    @Override
     public double getAccruedInterest(LocalDate settlementDate) throws DaycountException, BondException {
         int next = getNextCouponIndex(settlementDate);
         LocalDate periodStart = this.schedule.get(next - 1);
