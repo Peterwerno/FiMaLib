@@ -1,11 +1,14 @@
 # FiMaLib DB
 
-The database schema of FiMaLib for MariaDB 10.11 or later.
+The database schema of FiMaLib for MariaDB 10.11 or later, and `BondReader`, which reads bonds with their market conventions.
 
 | File | Contents |
 | --- | --- |
 | [`schema-1.0.0.sql`](src/main/resources/org/fimalib/db/schema-1.0.0.sql) | Databases, tables and the reference data shipped with FiMaLib |
 | [`roles-1.0.0.sql`](src/main/resources/org/fimalib/db/roles-1.0.0.sql) | Role `fimalib_app` with the rights of the application |
+| [`schema-1.1.0.sql`](src/main/resources/org/fimalib/db/schema-1.1.0.sql) | Upgrade: market conventions and the calendars they need |
+| [`roles-1.1.0.sql`](src/main/resources/org/fimalib/db/roles-1.1.0.sql) | Rights of the role on the new tables |
+| [`schema-1.2.0.sql`](src/main/resources/org/fimalib/db/schema-1.2.0.sql) | Upgrade: further daycount conventions and the calendar of Brazil |
 
 ## Databases
 
@@ -23,12 +26,65 @@ Version 1.0.0 covers government bonds, prices, time series, curves, licences, da
     cd fimalib-db/src/main/resources/org/fimalib/db
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.0.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < roles-1.0.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < schema-1.1.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < roles-1.1.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < schema-1.2.0.sql
 
-The script never drops or overwrites anything. It stops at once if `fimalib_raw` already exists. Check that it was completed:
+To upgrade an older installation, make a backup and run only the scripts after its version. The import needs version 1.1.0 or later.
+
+The first script never drops or overwrites anything. It stops at once if `fimalib_raw` already exists. Check that it was completed:
 
     SELECT * FROM fimalib_static.tblVersions;
 
-This must return four rows. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
+This must return four rows, with version 1.2.0 for `static` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
+
+## Market conventions
+
+A bond refers to a convention such as `DE_GOVT` with `tblBonds.fkConventionID`. `tblConventionRules` has its rules, each from a first trade date until the next rule starts:
+
+| Convention | From | Settlement | Yield |
+| --- | --- | --- | --- |
+| `DE_GOVT` | 1999-01-01 | T+3 | compounded (ICMA) |
+| | 2014-10-06 | T+2 | |
+| | 2027-10-11 | T+1 | |
+| `DE_BILL` | 2014-10-06 | T+2 | simple interest, Act/360 |
+| | 2027-10-11 | T+1 | |
+| `US_GOVT` | 1979-01-01 | T+1 | compounded, simple interest in the last coupon period |
+| `US_BILL` | 1979-01-01 | T+1 | investment rate of the US Treasury |
+
+    BondReader reader = new BondReader(connection);
+    Bond bond = reader.readBond(instrumentId, sourceId);
+    MarketConvention convention = reader.readConvention(instrumentId, sourceId);
+    double yield = bond.getYieldOfTrade(LocalDate.of(2026, 12, 23), 95.18, convention);
+
+- **The trade date decides**, not the date of the calculation. A trade of 23 December 2026 is settled in T+2 whenever it is calculated.
+- **A change of the market is a new row** with its first trade date. It can be entered in advance. Existing rows are only changed if they were wrong, because this changes past results.
+- **Terms of a bond do not follow the market.** Daycount convention and frequency are in `tblLegs`. If they are empty, the rule at the start of interest provides them, and they stay the same for the life of the bond.
+- **Irregular coupons:** `fldFirstPayment` in `tblLegs` is needed for a long first coupon, `fldLastRegularPayment` (the coupon date before the last coupon) for a short or long last coupon. A bond that only pays at maturity has its interest start there.
+- **Exceptions:** `fldSettlementDays` and `fkSettlementCalendarID` in `tblBonds` take precedence at all times. Leave them empty unless the bond always differs. If the difference changes over time, create a convention for it.
+- **A date before the first rule is an error.** FiMaLib does not guess.
+
+Limits of the rules shipped with FiMaLib: `DE_GOVT` describes OTC trading, trades on German exchanges were already settled in T+2 before October 2014. New issues bought in a syndicate or before the issue date have their own settlement date. When T+1 was introduced for US Treasuries has not been researched. `US_FED` has the holidays of the Federal Reserve Banks. On Good Friday and some other days they are open while SIFMA recommends that the market closes.
+
+## Daycount conventions
+
+`fldDaycount` in `tblLegs` and `tblConventionRules` is one of these codes:
+
+| Code | Convention | Remark |
+| --- | --- | --- |
+| `30_360`, `30U_360`, `30E_360`, `30EP_360` | 30/360 ISDA, 30U/360 (SIA), 30E/360 (ISMA), 30E+/360 | |
+| `30E_360_ISDA` | 30E/360 ISDA | Has a special rule if the maturity date is at the end of February |
+| `ACT_360`, `ACT_364`, `ACT_365` | Act/360, Act/364, Act/365 (Fixed) | |
+| `ACT_365L` | Act/365L | Depends on the coupon period and frequency |
+| `NL_365` | NL/365 | |
+| `ACT_ACT_ICMA` | Act/Act ICMA | Depends on the coupon period and frequency |
+| `ACT_ACT_ISDA`, `ACT_ACT_AFB` | Act/Act ISDA, Act/Act AFB | |
+| `ACT_ACT` | Days divided by the length of the year from the start date | None of the standard Act/Act conventions |
+| `BUS_252` | Bus/252 | Needs a calendar |
+
+- **Calendar of `BUS_252`:** `fkPaymentCalendarID` in `tblLegs`, for Brazil the calendar `BR_ANBIMA`. If the daycount comes from the market convention, its settlement calendar is used. Without a calendar, every calculation fails.
+- **Regular coupons do not depend on the daycount convention.** A regular period pays the coupon divided by the frequency, only accrued interest and irregular periods are counted in days.
+- **Brazilian government bonds are not supported yet.** Their yield is compounded over business days / 252, and the coupons of the NTN-F are compounded as well. This needs its own yield method.
 
 ## Rules for writing to the database
 

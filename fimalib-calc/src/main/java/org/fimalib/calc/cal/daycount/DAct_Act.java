@@ -22,23 +22,24 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 
 /**
- * This class impements the daycount convention "Act/Act".
+ * This class implements a simple daycount convention "Act/Act".
  * 
  * Convention:
- * The year(base) is always treated as 364 days, while the denominator
- * uses the calendar's actual number of days, including the additional days
- * on leap years.
+ * fraction = days(startDate, endDate) / days(startDate, startDate + 1 year)
+ * 
+ * This is neither Act/Act ISDA (DAct_Act_ISDA), nor Act/Act ICMA
+ * (DAct_Act_ICMA), nor Act/Act AFB (DAct_Act_AFB).
  * 
  * @author Peter Werno
  */
 public class DAct_Act extends DAct_360 {
 
     /**
-     * Returns the denominator between the two dates
+     * Returns the length of the year that begins on the start date
      * 
      * @param startDate (LocalDate) the start date
      * @param endDate (LocalDate) the end date
-     * @return the number of days in the numerator (double)
+     * @return the number of days in this year, 365 or 366 (double)
      * @throws DaycountException 
      */
     @Override

@@ -91,7 +91,6 @@ public class FormulaTest {
         "x!=3",
         "(x==2)||(x==5)",
         "5^5",
-        "1.02^2000",
         "rand(5)<=5",
         "sec(4)",
         "sech(0.9)",
@@ -155,7 +154,6 @@ public class FormulaTest {
         "true",
         "true",
         "3125",
-        "158614732760376800",
         "true",
         "-1.53",
         "0.698",
@@ -191,6 +189,17 @@ public class FormulaTest {
                 assertTrue(false, "There should not be an exception");
             }
         }
+    }
+    
+    /**
+     * The last digits of large powers depend on the platform and the Java
+     * version, so the result is compared with a relative tolerance.
+     */
+    @Test
+    public void testLargePower() throws FiMaLibCalcException {
+        Number result = Formula.parse("1.02^2000", NumberFormat.getInstance(Locale.US)).calculate(new HashMap<>());
+        
+        assertEquals(1.58614732760371275e17, result.getValue(), 1.6e17 * 1e-12, "Result of function does not match");
     }
     
     // some tests for complex numbers

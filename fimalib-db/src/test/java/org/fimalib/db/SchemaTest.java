@@ -30,10 +30,21 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
+import org.fimalib.calc.cal.daycount.DAct_Act_ICMA;
 import org.fimalib.calc.cal.daycount.DaycountConvention;
+import org.fimalib.instrument.Bond;
+import org.fimalib.instrument.BondException;
+import org.fimalib.instrument.DiscountBill;
+import org.fimalib.instrument.FixedRateBond;
+import org.fimalib.instrument.MarketConvention;
+import org.fimalib.instrument.MarketRule;
+import org.fimalib.instrument.YieldMethod;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -72,6 +83,11 @@ class SchemaTest {
         run("schema-1.0.0.sql");
         run("roles-1.0.0.sql");
         run("sample-data.sql");
+        // The sample data was written with 1.0.0, so this also tests the upgrade.
+        run("schema-1.1.0.sql");
+        run("roles-1.1.0.sql");
+        run("schema-1.2.0.sql");
+        run("sample-conventions.sql");
     }
 
     @AfterAll
@@ -94,7 +110,7 @@ class SchemaTest {
 
     @Test
     void versionIsRecordedForEachDatabase() throws SQLException {
-        assertEquals("data 1.0.0, raw 1.0.0, static 1.0.0, user 1.0.0", query("""
+        assertEquals("data 1.0.0, raw 1.0.0, static 1.2.0, user 1.0.0", query("""
                 SELECT group_concat(concat(pkSchemaName, ' ', fldMajorVersion, '.', fldMinorVersion, '.', fldRelease)
                     ORDER BY pkSchemaName SEPARATOR ', ')
                 FROM fimalib_static.tblVersions"""));
@@ -103,6 +119,8 @@ class SchemaTest {
     @Test
     void secondInstallationChangesNothing() throws SQLException {
         assertThrows(SQLException.class, () -> run("schema-1.0.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.1.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.2.0.sql"));
         assertEquals("4", query("SELECT count(*) FROM fimalib_static.tblVersions"));
     }
 
@@ -230,6 +248,119 @@ class SchemaTest {
                 JOIN fimalib_static.tblSourcePriorities p ON p.pkfkDataSourceID = b.pkfkDataSourceID
                     AND p.pkDataDomain = 'static'
                 WHERE b.pkfkInstrumentID = 30 ORDER BY p.fldRank LIMIT 1"""));
+    }
+
+    // ---- Market conventions ----
+
+    /** Price and yield of the Bundesbank for 23 December 2026, settled in T+2 on 28 December. */
+    @Test
+    void pastTradesKeepTheirRule() throws Exception {
+        BondReader reader = new BondReader(connection);
+        Bond bond = reader.readBond(60, 7);
+        MarketConvention convention = reader.readConvention(60, 7);
+        LocalDate trade = LocalDate.of(2026, 12, 23);
+        LocalDate settlement = convention.getRule(trade).getSettlementDate(trade);
+        assertEquals(LocalDate.of(2026, 12, 28), settlement);
+        assertEquals(97.344, 95.180 + bond.getAccruedInterest(settlement), 0.0005);
+        assertEquals(0.0318, bond.getYieldOfTrade(trade, 95.180, convention), 0.00005);
+    }
+
+    @Test
+    void settlementFollowsTheTradeDate() throws Exception {
+        MarketConvention bund = new BondReader(connection).readConvention(60, 7);
+        assertEquals("2014-10-08", settlement(bund, "2014-10-03")); // Friday, T+3
+        assertEquals("2014-10-08", settlement(bund, "2014-10-06")); // Monday, T+2
+        assertEquals("2027-10-12", settlement(bund, "2027-10-08")); // Friday, T+2
+        assertEquals("2027-10-12", settlement(bund, "2027-10-11")); // Monday, T+1
+        assertEquals("2027-03-31", settlement(bund, "2027-03-25")); // Easter, 28 March
+        assertEquals("2002-01-04", settlement(bund, "2001-12-28")); // 31 December 2001 was closed
+        assertThrows(BondException.class, () -> settlement(bund, "1998-12-30"));
+    }
+
+    @Test
+    void holidaysOfTheFederalReserve() throws Exception {
+        MarketConvention treasury = new BondReader(connection).readConvention(62, 8);
+        assertEquals("2026-07-03", settlement(treasury, "2026-07-02")); // 4 July is a Saturday
+        assertEquals("2027-07-06", settlement(treasury, "2027-07-02")); // 4 July is a Sunday
+        assertEquals("2027-06-01", settlement(treasury, "2027-05-28")); // Memorial Day
+        assertEquals("2021-06-21", settlement(treasury, "2021-06-18")); // before Juneteenth
+        assertEquals("2022-06-21", settlement(treasury, "2022-06-17")); // Juneteenth is a Sunday
+    }
+
+    /** The upgrade removes the settlement days of the import, but not those entered by hand. */
+    @Test
+    void upgradeLinksImportedBonds() throws SQLException {
+        assertEquals("30:-:-, 31:-:-, 60:DE_GOVT:-, 61:DE_BILL:-, 62:US_GOVT:-, 63:-:5", query("""
+                SELECT group_concat(concat_ws(':', b.pkfkInstrumentID, ifnull(c.fldConventionCode, '-'),
+                    ifnull(b.fldSettlementDays, '-')) ORDER BY b.pkfkInstrumentID SEPARATOR ', ')
+                FROM (SELECT DISTINCT pkfkInstrumentID, fkConventionID, fldSettlementDays
+                      FROM fimalib_static.tblBonds WHERE pkfkInstrumentID < 70) b
+                LEFT JOIN fimalib_static.tblConventions c ON c.pkConventionID = b.fkConventionID"""));
+    }
+
+    @Test
+    void conventionProvidesMissingTerms() throws Exception {
+        BondReader reader = new BondReader(connection);
+        FixedRateBond bond = assertInstanceOf(FixedRateBond.class, reader.readBond(70, 4));
+        assertInstanceOf(DAct_Act_ICMA.class, bond.getDaycountConvention());
+        assertEquals(2, bond.getFrequency());
+        DiscountBill bill = assertInstanceOf(DiscountBill.class, reader.readBond(61, 7));
+        LocalDate trade = LocalDate.of(2026, 12, 23);
+        assertEquals(0.02, bill.getYieldOfTrade(trade, 100 / (1 + 0.02 * 79 / 360), reader.readConvention(61, 7)), 1e-12);
+    }
+
+    /** Bond 70 is always settled in T+4, everything else comes from its convention. */
+    @Test
+    void bondCanDifferFromItsConvention() throws Exception {
+        MarketRule rule = new BondReader(connection).readConvention(70, 4).getRule(LocalDate.of(2026, 12, 14));
+        assertEquals(4, rule.getSettlementDays());
+        assertEquals(YieldMethod.SIMPLE_LAST_PERIOD, rule.getYieldMethod());
+        assertEquals(LocalDate.of(2026, 12, 18), rule.getSettlementDate(LocalDate.of(2026, 12, 14)));
+    }
+
+    @Test
+    void irregularLastCouponIsRead() throws Exception {
+        Bond bond = new BondReader(connection).readBond(71, 4);
+        assertEquals(1, bond.getCashFlows(LocalDate.of(2029, 2, 15)).size());
+        assertEquals(103 + 3.0 * 59 / 365, bond.getCashFlows(LocalDate.of(2029, 2, 15)).get(0).getCashFlow(), 1e-10);
+    }
+
+    /** Business days of the examples in the methodology of the Brazilian treasury (29 April 2024). */
+    @Test
+    void businessDaysInBrazil() throws Exception {
+        FixedRateBond bond = assertInstanceOf(FixedRateBond.class, new BondReader(connection).readBond(72, 4));
+        DaycountConvention daycount = bond.getDaycountConvention();
+        LocalDate settlement = LocalDate.of(2008, 5, 21);
+        assertEquals(532, daycount.getNumerator(settlement, LocalDate.of(2010, 7, 1)));
+        assertEquals(1415, daycount.getNumerator(settlement, LocalDate.of(2014, 1, 1)));
+        // Black Consciousness Day is a holiday since 2024
+        assertEquals(1, daycount.getNumerator(LocalDate.of(2023, 11, 20), LocalDate.of(2023, 11, 21)));
+        assertEquals(0, daycount.getNumerator(LocalDate.of(2024, 11, 20), LocalDate.of(2024, 11, 21)));
+        // From 2 January to 15 March 2012: 53 weekdays without 2 days of carnival
+        assertEquals(10 * 51 / 252.0, bond.getAccruedInterest(LocalDate.of(2012, 3, 15))
+                - bond.getAccruedInterest(LocalDate.of(2012, 1, 2)), 1e-12);
+    }
+
+    @Test
+    void unsupportedBondsAreRejected() {
+        BondReader reader = new BondReader(connection);
+        assertThrows(BondException.class, () -> reader.readBond(30, 1)); // steps, floating, callable
+        assertThrows(BondException.class, () -> reader.readBond(31, 1)); // inflation linked
+        assertThrows(BondException.class, () -> reader.readConvention(30, 1)); // no convention
+        assertThrows(BondException.class, () -> reader.readBond(999, 1));
+    }
+
+    @Test
+    void yieldMethodsOfDatabaseAndJavaMatch() throws SQLException {
+        assertEquals(Arrays.stream(YieldMethod.values()).map(YieldMethod::getCode).sorted()
+                .collect(Collectors.joining(",")), query("""
+                SELECT group_concat(pkCode ORDER BY pkCode) FROM fimalib_static.tblCodeValues
+                WHERE pkCodeList = 'yieldMethod'"""));
+    }
+
+    private static String settlement(MarketConvention convention, String trade) throws BondException {
+        LocalDate date = LocalDate.parse(trade);
+        return convention.getRule(date).getSettlementDate(date).toString();
     }
 
     // ---- Prices, series and curves ----

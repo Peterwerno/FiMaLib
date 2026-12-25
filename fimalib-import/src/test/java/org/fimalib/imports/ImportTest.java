@@ -1,0 +1,294 @@
+/*
+ * Copyright (C) 2026 Peter Werno.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
+ * MA 02110-1301  USA
+ */
+package org.fimalib.imports;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+/**
+ * Imports invented files into a real MariaDB server, see README.md of fimalib-db.
+ * The tests build on each other, as the imports do.
+ */
+@EnabledIfEnvironmentVariable(named = "FIMALIB_TEST_DB_URL", matches = ".+")
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class ImportTest {
+
+    private static final String LIST_HEADING = "WERTPAPIERART\tISIN \tKUPON\tLAUFZEIT AB\tFÄLLIGKEIT\t30.11.2026";
+    private static final String AUCTION_HEADING = "Nr.\tTermin\t\tAnleihe1\tKupon\tLaufzeit\tLaufzeit-\tvolumen\tTyp2\t"
+            + "Emissions-\tBietungen\tgebote\tohne Kurs\tlungs-\takzept.\tDurch-\tschnitts-\tpflege-\tCover-";
+    private static final String PRICE_HEADING = "Kurse/Renditen börsennotierter Bundeswertpapiere vom ";
+
+    private static Database database;
+    private static Import imports;
+    private static boolean installed;
+
+    @BeforeAll
+    static void install() throws Exception {
+        Connection connection = DriverManager.getConnection(System.getenv("FIMALIB_TEST_DB_URL"));
+        database = new Database(connection);
+        assertEquals(0L, database.number(
+                "SELECT count(*) FROM information_schema.schemata WHERE schema_name LIKE 'fimalib%'"),
+                "The test server already has a FiMaLib database");
+        installed = true;
+        String script = script("schema-1.0.0.sql") + script("schema-1.1.0.sql") + script("schema-1.2.0.sql");
+        try (Statement statement = connection.createStatement()) {
+            for (String sql : script.replaceAll("(?m)^--.*$", "").split(";\\s*(\\n|$)")) {
+                if (!sql.isBlank()) {
+                    statement.execute(sql);
+                }
+            }
+        }
+        imports = new Import(database, null);
+    }
+
+    private static String script(String name) throws IOException {
+        try (InputStream in = ImportTest.class.getResourceAsStream("/org/fimalib/db/" + name)) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @AfterAll
+    static void remove() throws SQLException {
+        if (database == null) {
+            return;
+        }
+        try (Database closing = database) {
+            closing.rollback();
+            if (installed) {
+                closing.rows("SET FOREIGN_KEY_CHECKS = 0");
+                for (String name : List.of("raw", "static", "data", "user")) {
+                    closing.rows("DROP DATABASE IF EXISTS fimalib_" + name);
+                }
+            }
+        }
+    }
+
+    @Test
+    @Order(1)
+    void germanListCreatesBonds() throws Exception {
+        byte[] file = Files.workbook(List.of("Ausstehende Bundeswertpapiere", LIST_HEADING,
+                "10-jährige inflationsindexierte Anleihen des Bundes\tDE0000000001\t0,500\t10.04.2014\t15.04.2030\t5",
+                "\tZwischensumme\t \t \t \t5",
+                "10-jährige Bundesanleihen\tDE0000000002\t2,500\t10.01.2025\t15.02.2035\t5",
+                "\tDE0000000003\t6,250\t04.01.1988\t04.01.1998\t",
+                "\tDE0000000004\t\t04.01.1988\t04.01.1998\t",
+                "10-jährige Grüne Bundesanleihen\tDE0000000005\t0,000\t09.09.2020\t15.08.2030\t5",
+                "Bundesschatzanweisungen\tDE0000000006\t2,000\t16.10.2025\t16.12.2027\t5",
+                "Bundesschatzbriefe Typ A\tDE0000000007\t\t01.10.1993\t01.10.1999\t5",
+                "Zinsstrips\tDE0000000008\t\t01.10.1993\t01.10.2029\t5"));
+        assertEquals(Map.of("converted", 5, "failed", 1, "skipped", 5), imports.run(new BundList(), "list", file));
+        assertEquals("Bund 2.5% 2035-02-15 | fixed 0.0250 1 ACT_ACT_ICMA EUR none", bond("DE0000000002"));
+        assertEquals("Bund 6.25% 1998-01-04 | fixed 0.0625 1 30E_360 DEM none", bond("DE0000000003"));
+        assertEquals("Green Bund 0% 2030-08-15 | fixed 0.0000 1 ACT_ACT_ICMA EUR green", bond("DE0000000005"));
+        assertEquals("Bund ILB 0.5% 2030-04-15 | inflation 0.0050 1 ACT_ACT_ICMA EUR none", bond("DE0000000001"));
+
+        assertEquals(Map.of("failed", 1, "skipped", 5, "unchanged", 5), imports.run(new BundList(), "list", file));
+        assertEquals(1, count("fimalib_raw.tblRawDeliveries"));
+    }
+
+    @Test
+    @Order(2)
+    void contradictionsAreReported() throws Exception {
+        byte[] file = Files.workbook(List.of(LIST_HEADING,
+                "10-jährige Bundesanleihen\tDE0000000002\t2,600\t10.01.2025\t15.02.2035\t5"));
+        assertEquals(Map.of("failed", 1, "skipped", 1), imports.run(new BundList(), "list", file));
+        assertEquals("Coupon 0.026 contradicts the stored coupon 0.025", text(
+                "SELECT fldMessage FROM fimalib_raw.tblRawResults ORDER BY pkfkRunID DESC, fldStatus LIMIT 1"));
+    }
+
+    @Test
+    @Order(3)
+    void changedFormatFailsAsAWhole() throws Exception {
+        byte[] file = Files.workbook(List.of("Art\tKennung", "Bundesobligationen\tDE0000000009"));
+        assertThrows(IOException.class, () -> imports.run(new BundList(), "list", file));
+        assertEquals("failed", text("SELECT fldStatus FROM fimalib_data.tblRuns ORDER BY pkRunID DESC LIMIT 1"));
+        assertEquals(2, database.number("SELECT count(*) FROM fimalib_raw.tblRawRecords r "
+                + "LEFT JOIN fimalib_raw.tblRawResults x ON x.pkfkRawRecordID = r.pkRawRecordID "
+                + "WHERE x.fldStatus IS NULL"), "the raw data is kept");
+    }
+
+    /** 5,000 million: 3,820.8 allotted, the rest retained. The bill is created from its auction. */
+    @Test
+    @Order(4)
+    void germanAuctions() throws Exception {
+        String bill = "2\t46027\tDE0000000010\tBubill\t\t46127\t12 M\t2000\tN\tM-A\t3590\t2510\t1080\t1400\t"
+                + "99.46147\t99.46174\t1.988\t600\t2.6";
+        byte[] file = Files.workbook(List.of(AUCTION_HEADING,
+                "1\t46026\tDE0000000002\tBund\t0.025\t49355\t10 J\t5000\tA\tAuk\t5180\t3652\t1528\t3820.8\t"
+                        + "98.18\t98.19\t3.22\t1179.2\t1.4",
+                bill, "3\t46028\tDE0000000099\tBund\t0.01\t49355\t10 J\t1\tA\tAuk\t1\t1\t1\t1\t98\t98\t3\t0\t1"));
+        assertEquals(Map.of("converted", 2, "failed", 1, "skipped", 1),
+                imports.run(new BundAuctions(), "auctions", file));
+        assertEquals("auction 2026-01-04 3820800000 98.19 0.0322, retained 2026-01-04 1179200000", text("""
+                SELECT group_concat(concat_ws(' ', fldKind, fldTradeDate, round(fldAmount), round(fldPrice, 2),
+                    round(fldYield, 4)) ORDER BY fldKind SEPARATOR ', ')
+                FROM fimalib_static.tblIssuances JOIN fimalib_static.tblInstrumentCodes USING (fkInstrumentID)
+                WHERE fldCode = 'DE0000000002'"""));
+        assertEquals("Bubill 2026-04-15 | zero 0 ACT_360 EUR none", bond("DE0000000010"));
+
+        // A corrected result replaces the old one.
+        byte[] corrected = Files.workbook(List.of(AUCTION_HEADING, bill.replace("99.46174", "99.47")));
+        assertEquals(Map.of("converted", 1, "skipped", 1),
+                imports.run(new BundAuctions(), "auctions", corrected));
+        assertEquals(4, count("fimalib_static.tblIssuances"));
+    }
+
+    @Test
+    @Order(5)
+    void bundesbankPrices() throws Exception {
+        String line = "DE0000000002  2,500 DBR 2.5 02/15/35 TWIN  15.02.2035  8/1  35,00  95,180  3,18  96,755";
+        String note = "DE0000000006  2,000 BKO 2 12/16/27  16.12.2027  1/2  21,00  98,717  3,10  100,657";
+        assertEquals(Map.of("converted", 2, "skipped", 1), imports.run(new BundPrices(), "prices",
+                Files.pdf(PRICE_HEADING + "01.10.2026", line, note)));
+        assertEquals("95.180", price(1));
+        assertEquals("2026-12-16", text("SELECT group_concat(fldFirstPayment) FROM fimalib_static.tblLegs"));
+
+        // A correction is a new version, the same value is not.
+        assertEquals(Map.of("converted", 1, "skipped", 1, "unchanged", 1), imports.run(new BundPrices(), "prices",
+                Files.pdf(PRICE_HEADING + "01.10.2026", line.replace("95,180", "95,190"), note)));
+        assertEquals("95.180", price(1));
+        assertEquals("95.190", price(2));
+    }
+
+    @Test
+    @Order(6)
+    void treasuryAuctions() throws Exception {
+        String note = auction("cusip", "000000AA1", "security_type", "Note", "dated_date", "2026-08-31",
+                "first_int_payment_date", "2027-02-28", "maturity_date", "2028-08-31", "int_rate", "4.500000",
+                "int_payment_frequency", "Semi-Annual", "high_yield", "4.5120");
+        String bill = auction("cusip", "000000AA2", "security_type", "Bill", "maturity_date", "2026-12-03",
+                "high_investment_rate", "3.859000", "int_payment_frequency", "None");
+        String floater = auction("cusip", "000000AA3", "security_type", "Note", "dated_date", "2026-07-31",
+                "first_int_payment_date", "2026-10-31", "maturity_date", "2028-07-31", "spread", "0.0500",
+                "int_payment_frequency", "Quarterly", "floating_rate", "Yes");
+        String linker = auction("cusip", "000000AA4", "security_type", "Bond", "dated_date", "2026-08-15",
+                "original_dated_date", "2026-02-15", "maturity_date", "2056-02-15", "int_rate", "2.375000",
+                "int_payment_frequency", "Semi-Annual", "reopening", "Yes", "inflation_index_security", "Yes",
+                "ref_cpi_on_dated_date", "324.088000", "high_yield", "2.9730");
+        String open = auction("cusip", "000000AA5", "security_type", "Bill", "total_accepted", "null");
+        byte[] file = ("{\"data\":[" + String.join(",", note, bill, floater, linker, open)
+                + "],\"meta\":{\"total-pages\":1}}").getBytes(StandardCharsets.UTF_8);
+        assertEquals(1, TreasuryAuctions.pages(file));
+        assertEquals(Map.of("converted", 4, "skipped", 1), imports.run(new TreasuryAuctions(), "us", file));
+        assertEquals("US Treasury Note 4.5% 2028-08-31 | fixed 0.0450 2 ACT_ACT_ICMA USD none", bond("000000AA1"));
+        assertEquals("US Treasury Bill 2026-12-03 | zero 0 ACT_360 USD none", bond("000000AA2"));
+        assertEquals("US Treasury Floating Rate Note 2028-07-31 | floating 4 ACT_360 USD none", bond("000000AA3"));
+        assertEquals("US Treasury Inflation-Protected Bond 2.375% 2056-02-15 | inflation 0.0238 2 ACT_ACT_ICMA USD none",
+                bond("000000AA4"));
+        assertEquals("2026-02-15 324.088", text("""
+                SELECT concat(pkStartDate, ' ', round(fldIndexBase, 3)) FROM fimalib_static.tblLegPeriods
+                JOIN fimalib_static.tblInstrumentCodes ON fkInstrumentID = pkfkInstrumentID
+                WHERE fldCode = '000000AA4'"""));
+        assertEquals(Map.of("unchanged", 4, "skipped", 1), imports.run(new TreasuryAuctions(), "us", file));
+    }
+
+    /** Bundesbank prices, ISIN and CUSIP must not be accessible without a decision of an administrator. */
+    @Test
+    @Order(7)
+    void unclearSourcesAreNotAccessible() throws Exception {
+        assertEquals("Bundesrepublik Deutschland - Finanzagentur GmbH, U.S. Treasury Fiscal Data", text("""
+                SELECT group_concat(s.fldSourceName ORDER BY s.fldSourceName SEPARATOR ', ')
+                FROM fimalib_static.tblDataSources s
+                JOIN fimalib_static.tblLicenceSources x ON x.pkfkDataSourceID = s.pkDataSourceID
+                JOIN fimalib_static.tblLicences l ON l.pkLicenceID = x.pkfkLicenceID
+                WHERE l.fldAllGroups"""));
+        assertEquals(0, count("fimalib_static.tblLicenceGroups"));
+    }
+
+    @Test
+    @Order(8)
+    void everyValueLeadsBackToItsRawRecord() throws Exception {
+        assertEquals(0L, database.number("""
+                SELECT (SELECT count(*) FROM fimalib_static.tblBonds WHERE fkRawRecordID IS NULL)
+                    + (SELECT count(*) FROM fimalib_static.tblIssuances WHERE fkRawRecordID IS NULL)
+                    + (SELECT count(*) FROM fimalib_data.tblSeriesValues v LEFT JOIN fimalib_raw.tblRawRecords r
+                        ON r.pkRawRecordID = v.fkRawRecordID WHERE r.pkRawRecordID IS NULL)"""));
+        assertEquals("DE_BILL, DE_GOVT, US_BILL, US_GOVT", text("""
+                SELECT group_concat(DISTINCT c.fldConventionCode ORDER BY c.fldConventionCode SEPARATOR ', ')
+                FROM fimalib_static.tblBonds b
+                JOIN fimalib_static.tblConventions c ON c.pkConventionID = b.fkConventionID"""));
+        assertEquals(0L, database.number("SELECT count(*) FROM fimalib_static.tblBonds "
+                + "WHERE fkConventionID IS NULL OR fldSettlementDays IS NOT NULL"));
+        new ReferenceData(database); // a second start creates nothing
+        assertEquals(5, count("fimalib_static.tblDataSources"));
+        assertEquals(1, count("fimalib_user.tblUsers"));
+    }
+
+    /** Returns an auction as the API sends it. */
+    private static String auction(String... values) {
+        Map<String, String> fields = new java.util.TreeMap<>(Map.of("auction_date", "2026-08-25",
+                "issue_date", "2026-08-31", "maturity_date", "2027-01-01", "high_price", "99.047028",
+                "price_per100", "99.047028", "total_accepted", "1000", "total_tendered", "2000",
+                "int_rate", "null", "reopening", "No"));
+        for (int i = 0; i < values.length; i += 2) {
+            fields.put(values[i], values[i + 1]);
+        }
+        return fields.entrySet().stream().map(e -> '"' + e.getKey() + "\":\"" + e.getValue() + '"')
+                .collect(Collectors.joining(",", "{", "}"));
+    }
+
+    private static String bond(String code) throws SQLException {
+        return text("""
+                SELECT concat(i.fldDescription, ' | ', concat_ws(' ', p.fldRateKind, round(p.fldRate, 4),
+                    l.fldFrequency, l.fldDaycount, c.fldISOCode, b.fldUseOfProceeds))
+                FROM fimalib_static.tblInstrumentCodes k
+                JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = k.fkInstrumentID
+                JOIN fimalib_static.tblBonds b ON b.pkfkInstrumentID = i.pkInstrumentID
+                JOIN fimalib_static.tblCurrencies c ON c.pkfkInstrumentID = b.fkCurrencyID
+                JOIN fimalib_static.tblLegs l ON l.pkfkInstrumentID = i.pkInstrumentID
+                JOIN fimalib_static.tblLegPeriods p ON p.pkfkInstrumentID = i.pkInstrumentID
+                WHERE k.fldCode = ?""", code);
+    }
+
+    private static String price(int version) throws SQLException {
+        return text("""
+                SELECT round(v.fldValue, 3) FROM fimalib_data.tblSeriesValues v
+                JOIN fimalib_data.tblSeries s ON s.pkSeriesID = v.pkSeriesID
+                JOIN fimalib_static.tblInstrumentCodes k ON k.fkInstrumentID = s.fkInstrumentID
+                WHERE k.fldCode = 'DE0000000002' AND s.fldMeasure = 'close' AND v.pkValueDate = '2026-10-01'
+                  AND v.pkVersion = ?""", version);
+    }
+
+    private static String text(String sql, Object... parameters) throws SQLException {
+        return database.row(sql, parameters).values().iterator().next().toString();
+    }
+
+    private static long count(String table) throws SQLException {
+        return database.number("SELECT count(*) FROM " + table);
+    }
+}

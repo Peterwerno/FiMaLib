@@ -261,4 +261,30 @@ public class CalendarTest {
         assertDate(new IslamicCalendar(), LocalDate.of(2024, 7, 7), 1446, 1, 1);
         assertDate(new IslamicCalendar(), LocalDate.of(2024, 7, 6), 1445, 12, 30);
     }
+
+    @Test
+    public void testLastWeekdayOfMonth() {
+        GregorianCalendar gregorian = new GregorianCalendar();
+        HolidayRule memorialDay = new HolidayRuleDOW(1, -1, 5);
+
+        assertTrue(memorialDay.isHoliday(LocalDate.of(2027, 5, 31), gregorian));
+        assertFalse(memorialDay.isHoliday(LocalDate.of(2027, 5, 24), gregorian));
+        assertTrue(memorialDay.isHoliday(LocalDate.of(2026, 5, 25), gregorian));
+    }
+
+    @Test
+    public void testPeriodOfRules() {
+        GregorianCalendar gregorian = new GregorianCalendar();
+        for(HolidayRule rule : new HolidayRule[] {new HolidayRuleEaster(1), new HolidayRuleDOW(1, 1, 4), new HolidayRuleCron(5, 4)}) {
+            LocalDate date = LocalDate.of(2021, 4, 5); // Easter Monday and first Monday in April
+            assertTrue(rule.isHoliday(date, gregorian));
+            rule.setStartDate(date.plusDays(1));
+            assertFalse(rule.isHoliday(date, gregorian));
+            rule.setStartDate(null);
+            rule.setEndDate(date);
+            assertTrue(rule.isHoliday(date, gregorian));
+            rule.setEndDate(date.minusDays(1));
+            assertFalse(rule.isHoliday(date, gregorian));
+        }
+    }
 }

@@ -7,13 +7,14 @@ Financial Mathematics Library – the open source financial maths library and ma
 | Module | Contents |
 | --- | --- |
 | `fimalib-calc` | Numbers, matrices, formula parser, calendars and holiday rules, daycount conventions |
-| `fimalib-instrument` | Yield curves (linear, cubic splines) and valuation of fixed rate bonds with a yield or a zero curve |
+| `fimalib-instrument` | Yield curves (linear, cubic splines) and valuation of fixed rate bonds and bills with a yield or a zero curve, market conventions |
 | `fimalib-script` | [XML based script language](fimalib-script/README.md) with formulas, lists, loops, procedures and error handling |
 | `fimalib-simulation` | Monte Carlo simulation as a building block of the script language |
-| `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB |
+| `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB, reading bonds with their market conventions |
+| `fimalib-import` | [Import](fimalib-import/README.md) of German and US government bonds from official sources |
 | `FiMaLibDB` | Old database layer (NetBeans project), not part of the Maven build, to be replaced |
 
-The calculation modules must not depend on a database. Data access will be a separate module on top of them and of `fimalib-db`.
+The calculation modules must not depend on a database. `fimalib-db` depends on them, never the other way round.
 
 ## Build
 
@@ -49,10 +50,12 @@ double spread = bond.getZSpread(settlement, curve, 97.50);
 
 Rates and yields are decimal numbers (0.022 = 2.2%), prices are per 100 nominal.
 
+Market conventions choose the settlement date and the yield formula from the trade date, see [fimalib-db](fimalib-db/README.md#market-conventions).
+
 ## Conventions
 
 - Dates are `java.time.LocalDate`. Months count from 1 to 12, weekdays from 1 (Monday) to 7 (Sunday).
-- Yields are ICMA yields, compounded with the coupon frequency.
+- Yields are ICMA yields, compounded with the coupon frequency, unless a `YieldMethod` or a market convention is given.
 - Z-spreads are added to the zero rates, in the compounding of the curve.
 
 ## Known issues

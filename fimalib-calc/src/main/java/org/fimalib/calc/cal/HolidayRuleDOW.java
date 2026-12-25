@@ -51,7 +51,7 @@ public class HolidayRuleDOW extends HolidayRule {
      * Creates a new instance of HolidayRuleDOW with all parameters given.
      * 
      * @param weekDay (int) the day of the week (1 = Monday to 7 = Sunday)
-     * @param countInMonth (int) the how many-eth such weekday (1 = first, 0 = every)
+     * @param countInMonth (int) the how many-eth such weekday (1 = first, -1 = last, 0 = every)
      * @param month (int) the month (1 to 12)
      * @param offset (int) a number of days of offset (- before, + after)
      */
@@ -69,7 +69,7 @@ public class HolidayRuleDOW extends HolidayRule {
      * The offset is set to zero.
      * 
      * @param weekDay (int) the day of the week (1 = Monday to 7 = Sunday)
-     * @param countInMonth (int) the how many-eth such weekday (1 = first, 0 = every)
+     * @param countInMonth (int) the how many-eth such weekday (1 = first, -1 = last, 0 = every)
      * @param month (int) the month (1 to 12)
      */
     public HolidayRuleDOW(int weekDay, int countInMonth, int month) {
@@ -165,6 +165,8 @@ public class HolidayRuleDOW extends HolidayRule {
      */
     @Override
     public boolean isHoliday(LocalDate date, CalendarBase calendar) {
+        if(!isInForce(date)) return false;
+        
         LocalDate offsetDate = date;
         if(offset != 0) {
             offsetDate = date.minusDays(offset);
@@ -172,6 +174,11 @@ public class HolidayRuleDOW extends HolidayRule {
         
         if((calendar.getMonth(offsetDate) == this.month) && (calendar.getDayOfWeek(offsetDate) == this.weekDay)) {
             if(this.countInMonth == 0) return true;
+            if(this.countInMonth < 0) {
+                // The date this many weeks later is in the next month, but not one week earlier
+                return (calendar.getMonth(offsetDate.minusWeeks(this.countInMonth)) != this.month)
+                        && (calendar.getMonth(offsetDate.minusWeeks(this.countInMonth + 1)) == this.month);
+            }
             int dayOfMonth = calendar.getDayOfMonth(offsetDate);
             
             if((dayOfMonth - 1) / 7 + 1 == this.countInMonth)
