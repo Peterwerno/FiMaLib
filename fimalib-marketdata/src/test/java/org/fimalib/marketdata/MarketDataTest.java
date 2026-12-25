@@ -78,7 +78,7 @@ public class MarketDataTest {
                 "The test server already has a FiMaLib database");
         installed = true;
         for (String name : List.of("db/schema-1.0.0", "db/schema-1.1.0", "db/schema-1.2.0", "db/schema-1.3.0",
-                "marketdata/sample")) {
+                "db/schema-1.4.0", "marketdata/sample")) {
             try (InputStream in = MarketDataTest.class.getResourceAsStream("/org/fimalib/" + name + ".sql")) {
                 String script = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("(?m)^--.*$", "");
                 for (String sql : script.split(";\\s*(\\n|$)")) {
@@ -251,6 +251,23 @@ public class MarketDataTest {
             execute("DELETE FROM fimalib_static.tblLicenceUsages WHERE pkfkLicenceID = 9");
             execute("DELETE FROM fimalib_static.tblLicenceSources WHERE pkfkLicenceID = 9");
             execute("DELETE FROM fimalib_static.tblLicences WHERE pkLicenceID = 9");
+        }
+    }
+
+    /** The first payment of a bond can come from another source, which then needs a licence too. */
+    @Test
+    public void testSourceOfFirstPayment() throws SQLException {
+        String command = "<variable name='x' type='double' value='0'/><bondYield of='10' price='95' into='x'/>"
+                + "<bondYield of='10' price='96' into='x'/>";
+        execute("UPDATE fimalib_static.tblLegs SET fldFirstPayment = '2026-02-15', fkFirstPaymentSourceID = 2 WHERE pkfkInstrumentID = 10");
+        try {
+            assertEquals(List.of("Public", "Vendor"), sources(1, command).stream().map(SourceReference::name).toList());
+            assertFails("no valid licence for: Vendor", () -> sources(2, command));
+            assertTrue(bonds(1, "2026-12-21", "").contains(10L));
+            assertEquals(List.of(11L, 13L), bonds(2, "2026-12-21", ""));
+        }
+        finally {
+            execute("UPDATE fimalib_static.tblLegs SET fldFirstPayment = NULL, fkFirstPaymentSourceID = NULL WHERE pkfkInstrumentID = 10");
         }
     }
 

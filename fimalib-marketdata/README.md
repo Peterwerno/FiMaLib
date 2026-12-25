@@ -127,6 +127,7 @@ The result of a script names every source it got data from, each one once: `Scri
 ## Access
 
 - A script sees only sources with a licence that is valid today, covers the user and permits both `calculate` and `display`. Whoever passes results on has to check the rights to export and redistribute.
+- The first interest payment of some German bonds comes from the prices of the Bundesbank. These bonds need a licence for both sources: without it `bonds` leaves them out and the other commands fail.
 - If the best series of a selection is not licensed for the user, the next one is used.
 - ISIN and other codes can be used to find an instrument, but scripts cannot read them, because their licence has not been clarified.
 - Each run uses one connection and one read only transaction, so all commands see the same state of the database.

@@ -66,7 +66,7 @@ class ImportTest {
                 "The test server already has a FiMaLib database");
         installed = true;
         String script = script("schema-1.0.0.sql") + script("schema-1.1.0.sql") + script("schema-1.2.0.sql")
-                + script("schema-1.3.0.sql");
+                + script("schema-1.3.0.sql") + script("schema-1.4.0.sql");
         try (Statement statement = connection.createStatement()) {
             for (String sql : script.replaceAll("(?m)^--.*$", "").split(";\\s*(\\n|$)")) {
                 if (!sql.isBlank()) {
@@ -178,6 +178,20 @@ class ImportTest {
                 Files.pdf(PRICE_HEADING + "01.10.2026", line, note)));
         assertEquals("95.180", price(1));
         assertEquals("2026-12-16", text("SELECT group_concat(fldFirstPayment) FROM fimalib_static.tblLegs"));
+        String source = """
+                SELECT group_concat(k.fldCode, ' ', d.fldSourceName, ' ', left(r.fldContent, 12))
+                FROM fimalib_static.tblLegs l
+                JOIN fimalib_static.tblInstrumentCodes k ON k.fkInstrumentID = l.pkfkInstrumentID
+                JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = l.fkFirstPaymentSourceID
+                JOIN fimalib_raw.tblRawRecords r ON r.pkRawRecordID = l.fkFirstPaymentRawRecordID""";
+        String expected = "DE0000000006 Deutsche Bundesbank, prices of German government securities DE0000000006";
+        assertEquals(expected, text(source));
+
+        // An upgraded database knows the source, but not the raw record
+        database.rows("UPDATE fimalib_static.tblLegs SET fkFirstPaymentRawRecordID = NULL");
+        assertEquals(Map.of("converted", 1, "skipped", 1), imports.run(new BundPrices(), "prices",
+                Files.pdf(PRICE_HEADING + "01.10.2026", note)));
+        assertEquals(expected, text(source));
 
         // A correction is a new version, the same value is not.
         assertEquals(Map.of("converted", 1, "skipped", 1, "unchanged", 1), imports.run(new BundPrices(), "prices",

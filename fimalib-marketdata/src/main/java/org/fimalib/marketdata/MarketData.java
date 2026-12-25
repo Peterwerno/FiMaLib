@@ -281,7 +281,8 @@ final class MarketData implements AutoCloseable {
                     AND p.pkfkDataSourceID = l.pkfkDataSourceID AND p.pkfkLegNumber = l.pkLegNumber
                 JOIN fimalib_static.tblCurrencies c ON c.pkfkInstrumentID = l.fkCurrencyID
                 WHERE b.pkfkDataSourceID IN (""" + sources + """
-                ) AND b.fkConventionID IS NOT NULL
+                ) AND (l.fkFirstPaymentSourceID IS NULL OR l.fkFirstPaymentSourceID IN (""" + sources + """
+                )) AND b.fkConventionID IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM fimalib_static.tblExerciseRights x
                       WHERE x.fkInstrumentID = b.pkfkInstrumentID AND x.fkDataSourceID = b.pkfkDataSourceID)
                   AND l.fldInterestStart <= ? AND l.fldEndDate > ?
@@ -320,8 +321,15 @@ final class MarketData implements AutoCloseable {
         if (bond == null) {
             String name = this.select("SELECT fldDescription FROM fimalib_static.tblInstruments WHERE pkInstrumentID = ?",
                     row -> row.getString(1), id).get(0);
+            List<Source> further = this.select("""
+                    SELECT DISTINCT d.pkDataSourceID, d.fldSourceName FROM fimalib_static.tblLegs l
+                    JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = l.fkFirstPaymentSourceID
+                    WHERE l.pkfkInstrumentID = ? AND l.pkfkDataSourceID = ?""",
+                    row -> new Source(row.getLong(1), row.getString(2)), id, key.sourceId);
+            // Without the first payment the values would be wrong, so every source needs a licence
+            further.forEach(source -> this.accessible(List.of(source)));
             try {
-                bond = new BondData(name, this.reader.readBond(id, key.sourceId), this.reader.readConvention(id, key.sourceId));
+                bond = new BondData(name, further.stream().map(Source::id).toList(), this.reader.readBond(id, key.sourceId), this.reader.readConvention(id, key.sourceId));
             }
             catch (BondException ex) {
                 throw new ScriptException(name + ": " + ex.getMessage(), 0, ex);
@@ -332,6 +340,7 @@ final class MarketData implements AutoCloseable {
             this.bonds.put(key, bond);
         }
         this.use(key.sourceId);
+        bond.furtherSources().forEach(this::use);
 
         return bond;
     }

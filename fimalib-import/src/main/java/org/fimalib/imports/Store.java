@@ -140,17 +140,25 @@ class Store {
     }
 
     /**
-     * Completes the first interest payment of a bond if it is not known yet.
+     * Completes the first interest payment of a bond where it is not known yet,
+     * and notes this source, because the other terms come from another one.
      *
      * @return true if something was written
      */
-    boolean saveFirstPayment(long bond, LocalDate date) throws SQLException {
-        if (database.number("SELECT count(*) FROM fimalib_static.tblLegs WHERE pkfkInstrumentID = ? "
-                + "AND fldFirstPayment IS NULL", bond) == 0) {
-            return false;
+    boolean saveFirstPayment(long bond, LocalDate date, UUID rawRecord) throws SQLException {
+        boolean changed = false;
+        for (Map<String, Object> leg : database.rows("SELECT pkfkDataSourceID, pkLegNumber FROM fimalib_static.tblLegs "
+                + "WHERE pkfkInstrumentID = ? AND (fldFirstPayment IS NULL OR fldFirstPayment = ? "
+                + "AND fkFirstPaymentSourceID = ? AND fkFirstPaymentRawRecordID IS NULL)", bond, date, sourceId)) {
+            long legSource = ((Number)leg.get("pkfkDataSourceID")).longValue();
+            Row values = Row.of("fldFirstPayment", date);
+            if (legSource != sourceId) {
+                values.with("fkFirstPaymentSourceID", sourceId).with("fkFirstPaymentRawRecordID", rawRecord);
+            }
+            changed |= database.update("fimalib_static.tblLegs", values, Row.of("pkfkInstrumentID", bond)
+                    .with("pkfkDataSourceID", legSource).with("pkLegNumber", leg.get("pkLegNumber"))) > 0;
         }
-        return database.update("fimalib_static.tblLegs", Row.of("fldFirstPayment", date),
-                Row.of("pkfkInstrumentID", bond)) > 0;
+        return changed;
     }
 
     /**

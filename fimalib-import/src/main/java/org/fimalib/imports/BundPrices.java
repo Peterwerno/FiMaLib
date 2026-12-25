@@ -108,7 +108,7 @@ class BundPrices implements Source {
                 LocalDate firstPayment = line.group(3).endsWith("I/L") ? null : longFirstCoupon(date, maturity,
                         coupon, Values.germanNumber(line.group(9)).subtract(price));
                 if (firstPayment != null) {
-                    changed |= store.saveFirstPayment(bond, firstPayment);
+                    changed |= store.saveFirstPayment(bond, firstPayment, record.id());
                 }
                 return Outcome.changed(changed);
             }
