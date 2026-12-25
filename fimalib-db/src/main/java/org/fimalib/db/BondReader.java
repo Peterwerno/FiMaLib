@@ -125,8 +125,8 @@ public class BondReader {
             }
             LocalDate start = result.getObject("fldInterestStart", LocalDate.class);
             LocalDate end = result.getObject("fldEndDate", LocalDate.class);
-            if (end == null || result.getObject("fldLastRegularPayment") != null) {
-                throw new BondException(name + " is not supported: perpetual or with an irregular last coupon");
+            if (end == null) {
+                throw new BondException(name + " is not supported: perpetual");
             }
             String daycountCode = result.getString("fldDaycount");
             Integer frequency = result.getObject("fldFrequency", Integer.class);
@@ -148,7 +148,8 @@ public class BondReader {
             if (rate == null && kind.equals("fixed")) {
                 throw new BondException(name + " has no coupon rate");
             }
-            return new FixedRateBond(currency, start, result.getObject("fldFirstPayment", LocalDate.class), end,
+            return new FixedRateBond(currency, start, result.getObject("fldFirstPayment", LocalDate.class),
+                    result.getObject("fldLastRegularPayment", LocalDate.class), end,
                     rate == null ? 0 : rate.doubleValue(), frequency, daycount, result.getBoolean("fldEndOfMonth"));
         }
     }

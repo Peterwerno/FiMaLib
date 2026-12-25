@@ -36,6 +36,10 @@ import org.fimalib.calc.cal.daycount.DaycountException;
  * - Coupon dates are calculated backwards from the maturity date. If the
  *   interest start date is not a coupon date, the first coupon is short,
  *   unless a later first payment is given.
+ * - If the last regular payment is given, coupon dates are calculated from this
+ *   date in both directions instead. The last coupon is short or long then.
+ *   Interest and yield of an irregular period refer to the regular coupon
+ *   periods in which it lies.
  * - Coupon dates are not moved on weekends and holidays, as is usual for the
  *   calculation of yields.
  * - Without a yield method, the yield is the ICMA yield, compounded with the
@@ -54,13 +58,15 @@ public class FixedRateBond extends Bond {
     private final Currency currency;
     private final LocalDate interestStart;
     private final LocalDate firstPayment;
+    private final LocalDate lastRegularPayment;
     private final LocalDate maturity;
     private final double couponRate;
     private final int frequency;
     private final DaycountConvention daycountConvention;
     private final boolean endOfMonth;
 
-    // Regular coupon dates. The first one is on or before the interest start.
+    // Regular coupon dates. The first one is on or before the interest start, the
+    // last one on or after maturity. Irregular coupons skip some of these dates.
     private final List<LocalDate> schedule;
 
     /**
@@ -91,28 +97,37 @@ public class FixedRateBond extends Bond {
      * the month if the maturity date is the last day of a month
      */
     public FixedRateBond(Currency currency, LocalDate interestStart, LocalDate maturity, double couponRate, int frequency, DaycountConvention daycountConvention, boolean endOfMonth) {
-        this(currency, interestStart, null, maturity, couponRate, frequency, daycountConvention, endOfMonth);
+        this(currency, interestStart, null, null, maturity, couponRate, frequency, daycountConvention, endOfMonth);
     }
 
     /**
-     * Creates a new bond whose first coupon can be long, i.e. cover more than
-     * one coupon period. This is common for German government bonds.
+     * Creates a new bond whose first and last coupon can be irregular, i.e.
+     * shorter or longer than one coupon period. Long first coupons are common
+     * for German government bonds.
      * 
      * @param currency (Currency) the currency
      * @param interestStart (LocalDate) the date from which interest accrues
      * @param firstPayment (LocalDate) the date of the first coupon, null for
      * the first regular coupon date after the interest start
+     * @param lastRegularPayment (LocalDate) the coupon date before the last
+     * coupon, null if the last coupon is regular. If the bond only pays at
+     * maturity, this is the interest start.
      * @param maturity (LocalDate) the maturity date
      * @param couponRate (double) the coupon per year, e.g. 0.05 for 5%
      * @param frequency (int) the number of coupons per year (1, 2, 3, 4, 6, 12)
      * @param daycountConvention (DaycountConvention) the daycount convention
      * @param endOfMonth (boolean) whether all coupons are paid at the end of
-     * the month if the maturity date is the last day of a month
+     * the month if the last regular payment, or the maturity date
+     * without one, is the last day of a month
      */
-    public FixedRateBond(Currency currency, LocalDate interestStart, LocalDate firstPayment, LocalDate maturity, double couponRate, int frequency, DaycountConvention daycountConvention, boolean endOfMonth) {
+    public FixedRateBond(Currency currency, LocalDate interestStart, LocalDate firstPayment, LocalDate lastRegularPayment, LocalDate maturity, double couponRate, int frequency, DaycountConvention daycountConvention, boolean endOfMonth) {
         if(!interestStart.isBefore(maturity)) throw new IllegalArgumentException("Interest start must be before maturity");
         if((frequency < 1) || (12 % frequency != 0)) throw new IllegalArgumentException("Unsupported coupon frequency: " + frequency);
         if(!(couponRate >= 0.0) || Double.isInfinite(couponRate)) throw new IllegalArgumentException("Invalid coupon rate: " + couponRate);
+
+        if((lastRegularPayment != null) && (lastRegularPayment.isBefore(interestStart) || !lastRegularPayment.isBefore(maturity))) {
+            throw new IllegalArgumentException("Last regular payment must be between interest start and maturity: " + lastRegularPayment);
+        }
 
         this.currency = currency;
         this.interestStart = interestStart;
@@ -120,25 +135,39 @@ public class FixedRateBond extends Bond {
         this.couponRate = couponRate;
         this.frequency = frequency;
         this.daycountConvention = daycountConvention;
-        this.endOfMonth = endOfMonth && (maturity.getDayOfMonth() == maturity.lengthOfMonth());
-        this.schedule = createSchedule();
-        this.firstPayment = firstPayment == null ? this.schedule.get(1) : firstPayment;
-        if(this.schedule.indexOf(this.firstPayment) < 1) throw new IllegalArgumentException("First payment is not a coupon date: " + firstPayment);
+        this.lastRegularPayment = lastRegularPayment;
+
+        LocalDate anchor = lastRegularPayment == null ? maturity : lastRegularPayment;
+        this.endOfMonth = endOfMonth && (anchor.getDayOfMonth() == anchor.lengthOfMonth());
+        this.schedule = createSchedule(anchor);
+
+        // Without a regular payment, the only coupon is paid at maturity
+        LocalDate defaultPayment = interestStart.equals(lastRegularPayment) ? maturity : this.schedule.get(1);
+        this.firstPayment = firstPayment == null ? defaultPayment : firstPayment;
+
+        LocalDate latest = lastRegularPayment == null || interestStart.equals(lastRegularPayment) ? maturity : lastRegularPayment;
+        boolean couponDate = this.firstPayment.equals(maturity) || (this.schedule.indexOf(this.firstPayment) >= 1);
+        if(!couponDate || this.firstPayment.isAfter(latest)) throw new IllegalArgumentException("First payment is not a coupon date: " + firstPayment);
     }
 
-    private List<LocalDate> createSchedule() {
+    private List<LocalDate> createSchedule(LocalDate anchor) {
         ArrayList<LocalDate> dates = new ArrayList<>();
-        LocalDate date = this.maturity;
-        dates.add(date);
+        dates.add(anchor);
 
-        for(int i=1; date.isAfter(this.interestStart); i++) {
-            // Always start from maturity to keep the day of month (e.g. the 30th)
-            date = this.maturity.minusMonths((long)i * 12 / this.frequency);
-            if(this.endOfMonth) date = YearMonth.from(date).atEndOfMonth();
-            dates.add(0, date);
-        }
+        for(int i=1; dates.get(0).isAfter(this.interestStart); i++) dates.add(0, getCouponDate(anchor, -i));
+        for(int i=1; dates.get(dates.size() - 1).isBefore(this.maturity); i++) dates.add(getCouponDate(anchor, i));
 
         return dates;
+    }
+
+    /**
+     * Returns the regular coupon date a number of periods after (or before) the
+     * anchor. Always starts from the anchor to keep the day of month (e.g. the
+     * 30th).
+     */
+    private LocalDate getCouponDate(LocalDate anchor, int periods) {
+        LocalDate date = anchor.plusMonths((long)periods * 12 / this.frequency);
+        return this.endOfMonth ? YearMonth.from(date).atEndOfMonth() : date;
     }
 
     public Currency getCurrency() {
@@ -151,6 +180,15 @@ public class FixedRateBond extends Bond {
 
     public LocalDate getFirstPayment() {
         return firstPayment;
+    }
+
+    /**
+     * Returns the coupon date before an irregular last coupon.
+     * 
+     * @return the date (LocalDate), null if the last coupon is regular
+     */
+    public LocalDate getLastRegularPayment() {
+        return lastRegularPayment;
     }
 
     public LocalDate getMaturity() {
@@ -174,11 +212,10 @@ public class FixedRateBond extends Bond {
         ArrayList<CashFlow> cashFlows = new ArrayList<>();
 
         for(int i=1; i<this.schedule.size(); i++) {
-            LocalDate date = this.schedule.get(i);
+            LocalDate date = getPeriodEnd(i);
             if(!date.isAfter(settlementDate)) continue;
 
-            double amount = getCoupon(i);
-            if(date.equals(this.maturity)) amount += REDEMPTION;
+            double amount = getPayment(i);
             if(amount != 0.0) cashFlows.add(new CashFlow(date, amount, this.currency));
         }
 
@@ -188,13 +225,44 @@ public class FixedRateBond extends Bond {
     @Override
     public double getAccruedInterest(LocalDate settlementDate) throws DaycountException, BondException {
         int next = getNextCouponIndex(settlementDate);
-        double accrued = getAccruedInPeriod(next, settlementDate);
+        return getUnpaidInterest(next) + getAccruedInPeriod(next, settlementDate);
+    }
 
-        // Nothing has been paid yet in the earlier periods of a long first coupon
-        if(this.schedule.get(next).isAfter(this.firstPayment)) return accrued;
-        for(int i=1; i<next; i++) accrued += getAccruedInPeriod(i, this.schedule.get(i));
+    /**
+     * Returns the end of a period, which is the maturity date for the last one.
+     */
+    private LocalDate getPeriodEnd(int index) {
+        LocalDate date = this.schedule.get(index);
+        return date.isAfter(this.maturity) ? this.maturity : date;
+    }
 
-        return accrued;
+    /**
+     * Returns whether a coupon is paid at the end of a period. There is none
+     * within a long first or last coupon.
+     */
+    private boolean isPaid(int index) {
+        LocalDate date = getPeriodEnd(index);
+        if(date.equals(this.maturity)) return true;
+        if(date.isBefore(this.firstPayment)) return false;
+        return (this.lastRegularPayment == null) || !date.isAfter(this.lastRegularPayment);
+    }
+
+    /**
+     * Returns the interest of the earlier periods that has not been paid when a
+     * period starts. This is only the case within a long first or last coupon.
+     */
+    private double getUnpaidInterest(int index) throws DaycountException {
+        double interest = 0.0;
+        for(int i=index-1; (i > 0) && !isPaid(i); i--) interest += getPeriodInterest(i);
+        return interest;
+    }
+
+    /**
+     * Returns the interest of a whole period.
+     */
+    private double getPeriodInterest(int index) throws DaycountException {
+        boolean regular = !this.schedule.get(index - 1).isBefore(this.interestStart) && !this.schedule.get(index).isAfter(this.maturity);
+        return regular ? REDEMPTION * this.couponRate / this.frequency : getAccruedInPeriod(index, getPeriodEnd(index));
     }
 
     /**
@@ -302,26 +370,21 @@ public class FixedRateBond extends Bond {
         return getModifiedDuration(settlementDate, yield) * (1.0 + yield / this.frequency);
     }
 
-    private double getCoupon(int index) throws DaycountException {
-        LocalDate date = this.schedule.get(index);
-        if(date.isBefore(this.firstPayment)) return 0.0;
+    /**
+     * Returns the coupon and redemption paid at the end of a period.
+     */
+    private double getPayment(int index) throws DaycountException {
+        if(!isPaid(index)) return 0.0;
 
-        double regular = REDEMPTION * this.couponRate / this.frequency;
-        if(date.isAfter(this.firstPayment)) return regular;
-
-        double coupon = 0.0;
-        for(int i=1; i<=index; i++) {
-            coupon += this.schedule.get(i - 1).isBefore(this.interestStart) ? getAccruedInPeriod(i, this.schedule.get(i)) : regular;
-        }
-
-        return coupon;
+        double coupon = getUnpaidInterest(index) + getPeriodInterest(index);
+        return getPeriodEnd(index).equals(this.maturity) ? coupon + REDEMPTION : coupon;
     }
 
     private int getNextCouponIndex(LocalDate settlementDate) throws BondException {
         if(settlementDate.isBefore(this.interestStart)) throw new BondException("Settlement date is before the interest start");
 
         for(int i=1; i<this.schedule.size(); i++) {
-            if(this.schedule.get(i).isAfter(settlementDate)) return i;
+            if(getPeriodEnd(i).isAfter(settlementDate)) return i;
         }
 
         throw new BondException("Settlement date must be before maturity");
@@ -341,22 +404,26 @@ public class FixedRateBond extends Bond {
             }
 
             int next = getNextCouponIndex(settlementDate);
-            LocalDate periodStart = schedule.get(next - 1);
-            LocalDate periodEnd = schedule.get(next);
-            double elapsed = daycountConvention.getNumerator(periodStart, settlementDate)
-                    / daycountConvention.getNumerator(periodStart, periodEnd);
+            double elapsed = getPeriodFraction(next, settlementDate);
             int count = schedule.size() - next;
+            int payments = 0;
 
             this.amounts = new double[count];
             this.periods = new double[count];
 
             for(int i=0; i<count; i++) {
-                this.amounts[i] = getCoupon(next + i);
-                this.periods[i] = i + 1 - elapsed;
+                this.amounts[i] = getPayment(next + i);
+                this.periods[i] = i + getPeriodFraction(next + i, getPeriodEnd(next + i)) - elapsed;
+                if(isPaid(next + i)) payments++;
             }
 
-            this.amounts[count - 1] += REDEMPTION;
-            this.simple = (method == YieldMethod.SIMPLE_LAST_PERIOD) && (count == 1);
+            this.simple = (method == YieldMethod.SIMPLE_LAST_PERIOD) && (payments == 1);
+        }
+
+        private double getPeriodFraction(int index, LocalDate date) throws DaycountException {
+            LocalDate periodStart = schedule.get(index - 1);
+            return daycountConvention.getNumerator(periodStart, date)
+                    / daycountConvention.getNumerator(periodStart, schedule.get(index));
         }
 
         /**
@@ -367,8 +434,11 @@ public class FixedRateBond extends Bond {
             if(!(growth > 0.0)) throw new BondException("Invalid yield: " + yield);
 
             if(this.simple) {
-                double factor = 1.0 + yield / frequency * this.periods[0];
-                return new double[] {this.amounts[0] / factor, -this.amounts[0] * this.periods[0] / (frequency * factor * factor)};
+                // The last period of a long last coupon can be more than one period away
+                int last = this.amounts.length - 1;
+                double factor = 1.0 + yield / frequency * this.periods[last];
+                if(!(factor > 0.0)) throw new BondException("Invalid yield: " + yield);
+                return new double[] {this.amounts[last] / factor, -this.amounts[last] * this.periods[last] / (frequency * factor * factor)};
             }
 
             double price = 0.0;
@@ -391,7 +461,8 @@ public class FixedRateBond extends Bond {
             if(!(dirtyPrice > 0.0) || Double.isInfinite(dirtyPrice)) throw new BondException("Invalid price: " + dirtyPrice);
 
             // The price falls with rising yield
-            double low = -frequency * (1.0 - 1e-9);
+            double longest = this.simple ? Math.max(1.0, this.periods[this.periods.length - 1]) : 1.0;
+            double low = -frequency / longest * (1.0 - 1e-9);
             double high = 1.0;
 
             if(calculate(low)[0] < dirtyPrice) throw new BondException("No yield for price " + dirtyPrice);
