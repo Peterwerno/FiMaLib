@@ -1,0 +1,502 @@
+/*
+ * Copyright (C) 2026 Peter Werno.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
+ * MA 02110-1301  USA
+ */
+package org.fimalib.marketdata;
+
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
+import javax.sql.DataSource;
+import org.fimalib.db.BondReader;
+import org.fimalib.instrument.BondException;
+import org.fimalib.script.ScriptException;
+import org.fimalib.script.ScriptRun;
+
+/**
+ * Reads market data for one run of a script. All commands of the run see the
+ * same state of the database, and the transaction is read only.
+ * 
+ * @author Peter Werno
+ */
+final class MarketData implements AutoCloseable {
+    private static final int MAX_BONDS = 10_000;
+    private static final int MAX_QUERY_SECONDS = 86_400;
+
+    /** Quality of a time series value v: latest review after its recording, otherwise silver. */
+    private static final String QUALITY = """
+            ifnull((SELECT r.fldLevel FROM fimalib_static.tblQualityReviews r
+              WHERE r.fldDataArea = 'series' AND r.fkSeriesID = v.pkSeriesID
+                AND (r.fldFromDate IS NULL OR r.fldFromDate <= v.pkValueDate)
+                AND (r.fldToDate IS NULL OR r.fldToDate >= v.pkValueDate)
+                AND r.fldReviewed >= v.fldRecorded AND r.fldReviewed <= ?
+              ORDER BY r.fldReviewed DESC, r.pkReviewID DESC LIMIT 1), 2)
+            """;
+
+    /**
+     * @param tradeDate the date of the trades and prices
+     * @param knownAt only data recorded up to this time (UTC) is used
+     */
+    record Context(LocalDate tradeDate, LocalDateTime knownAt) {
+    }
+
+    private record Source(long id, String name) {
+    }
+
+    private record Series(long id, Source source, String priceType, String closing, String venue) {
+        @Override
+        public String toString() {
+            return this.source.name + (this.priceType == null ? "" : ", " + this.priceType)
+                    + (this.closing == null ? "" : ", " + this.closing) + (this.venue == null ? "" : ", " + this.venue);
+        }
+    }
+
+    /** One step of a selection. Missing criteria are null. */
+    private record Rule(Long sourceId, String source, String closing, String priceType, int minQuality, long maxAge) {
+        boolean accepts(Series series) {
+            return (this.sourceId == null || this.sourceId == series.source.id)
+                    && (this.source == null || this.source.equals(series.source.name))
+                    && (this.closing == null || this.closing.equals(series.closing))
+                    && (this.priceType == null || this.priceType.equals(series.priceType));
+        }
+    }
+
+    private record Priority(long sourceId, LocalDate start, LocalDate end, int rank) {
+    }
+
+    private record BondKey(long id, long sourceId) {
+    }
+
+    private interface RowReader<T> {
+        T read(ResultSet row) throws SQLException;
+    }
+
+    private final ScriptRun run;
+    private final long userId;
+    private final LocalDateTime start = LocalDateTime.now(ZoneOffset.UTC);
+    private final Connection connection;
+    private final BondReader reader;
+    private final Set<Long> licensed;
+    private final Map<Long, List<Source>> bondSources = cache();
+    private final Map<BondKey, BondData> bonds = cache();
+    private List<Priority> priorities;
+    private Context context;
+
+    MarketData(DataSource dataSource, long userId, ScriptRun run) {
+        this.run = run;
+        this.userId = userId;
+        Connection opened = null;
+        try {
+            opened = dataSource.getConnection();
+            this.connection = opened;
+            try (Statement statement = opened.createStatement()) {
+                statement.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+                statement.execute("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
+            }
+            this.reader = new BondReader(opened);
+            this.licensed = this.readLicensedSources();
+        }
+        catch (SQLException | RuntimeException ex) {
+            if (opened != null) {
+                try {
+                    opened.close();
+                }
+                catch (SQLException closing) {
+                    ex.addSuppressed(closing);
+                }
+            }
+            throw ex instanceof SQLException sql ? failure(sql) : (RuntimeException) ex;
+        }
+    }
+
+    private static <K, V> Map<K, V> cache() {
+        return new LinkedHashMap<>(16, 0.75f, true) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+                return this.size() > MAX_BONDS;
+            }
+        };
+    }
+
+    @Override
+    public void close() throws SQLException {
+        try (Connection closing = this.connection; Statement statement = closing.createStatement()) {
+            statement.execute("ROLLBACK");
+        }
+    }
+
+    /**
+     * Sets the trade date and the state of knowledge for the following commands.
+     * 
+     * @param knownAt (LocalDateTime) the time in UTC, null for the start of the run
+     * @return the context before
+     */
+    Context enter(LocalDate tradeDate, LocalDateTime knownAt) {
+        Context before = this.context;
+        this.context = new Context(tradeDate, knownAt == null ? this.start : knownAt);
+        return before;
+    }
+
+    void leave(Context before) {
+        this.context = before;
+    }
+
+    LocalDate getTradeDate() {
+        return this.context.tradeDate;
+    }
+
+    /**
+     * The values of a script can be shown to the user, therefore the licence
+     * must permit both, calculating and displaying. It has to be valid today.
+     */
+    private Set<Long> readLicensedSources() throws SQLException {
+        LocalDate today = this.start.toLocalDate();
+        return new LinkedHashSet<>(this.query("""
+                SELECT s.pkfkDataSourceID
+                FROM fimalib_static.tblLicences l
+                JOIN fimalib_static.tblLicenceSources s ON s.pkfkLicenceID = l.pkLicenceID
+                JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = s.pkfkDataSourceID AND d.fldActive
+                WHERE l.fldStartDate <= ? AND (l.fldEndDate IS NULL OR l.fldEndDate >= ?)
+                  AND (SELECT count(*) FROM fimalib_static.tblLicenceUsages u
+                       WHERE u.pkfkLicenceID = l.pkLicenceID AND u.pkUsage IN ('calculate', 'display')) = 2
+                  AND EXISTS (SELECT 1 FROM fimalib_user.tblUsers x WHERE x.pkUserID = ? AND x.fldDeleted IS NULL)
+                  AND (l.fldAllGroups OR EXISTS (SELECT 1 FROM fimalib_static.tblLicenceGroups g
+                      JOIN fimalib_user.tblUserGroups m ON m.pkfkGroupID = g.pkGroupID
+                      WHERE g.pkfkLicenceID = l.pkLicenceID AND m.pkfkUserID = ?))""",
+                row -> row.getLong(1), today, today, this.userId, this.userId));
+    }
+
+    /**
+     * Returns the sources this user may use, or fails if there are only others.
+     */
+    private List<Source> accessible(Collection<Source> sources) {
+        List<Source> result = sources.stream().filter(source -> this.licensed.contains(source.id)).toList();
+        if (result.isEmpty()) {
+            throw new ScriptException("No access, the user has no valid licence for: "
+                    + sources.stream().map(Source::name).distinct().collect(Collectors.joining("; ")));
+        }
+
+        return result;
+    }
+
+    // ---- Instruments and bonds ----
+
+    long findCode(String code) {
+        return this.single("code " + code, this.select("""
+                SELECT DISTINCT fkInstrumentID FROM fimalib_static.tblInstrumentCodes
+                WHERE fldCode = ? AND (fldStartDate IS NULL OR fldStartDate <= ?)
+                  AND (fldEndDate IS NULL OR fldEndDate >= ?) LIMIT 2""",
+                row -> row.getLong(1), code, this.context.tradeDate, this.context.tradeDate));
+    }
+
+    long findName(String name) {
+        return this.single("name " + name, this.select(
+                "SELECT pkInstrumentID FROM fimalib_static.tblInstruments WHERE fldDescription = ? LIMIT 2",
+                row -> row.getLong(1), name));
+    }
+
+    private long single(String description, List<Long> found) {
+        if (found.isEmpty()) throw new ScriptException("No instrument with the " + description);
+        if (found.size() > 1) throw new ScriptException("More than one instrument with the " + description);
+
+        return found.get(0);
+    }
+
+    /**
+     * Finds the bonds that are outstanding on the trade date and that
+     * FiMaLib can value, in the order of their maturity.
+     */
+    List<Long> findBonds(String country, String currency, LocalDate maturityFrom, LocalDate maturityTo, String source) {
+        if (this.licensed.isEmpty()) return List.of();
+
+        String sources = this.licensed.stream().map(String::valueOf).collect(Collectors.joining(","));
+        LocalDate date = this.context.tradeDate;
+        return this.select("""
+                SELECT b.pkfkInstrumentID
+                FROM fimalib_static.tblBonds b
+                JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = b.pkfkDataSourceID
+                JOIN fimalib_static.tblLegs l USING (pkfkInstrumentID, pkfkDataSourceID)
+                JOIN fimalib_static.tblLegPeriods p ON p.pkfkInstrumentID = l.pkfkInstrumentID
+                    AND p.pkfkDataSourceID = l.pkfkDataSourceID AND p.pkfkLegNumber = l.pkLegNumber
+                JOIN fimalib_static.tblCurrencies c ON c.pkfkInstrumentID = l.fkCurrencyID
+                WHERE b.pkfkDataSourceID IN (""" + sources + """
+                ) AND b.fkConventionID IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM fimalib_static.tblExerciseRights x
+                      WHERE x.fkInstrumentID = b.pkfkInstrumentID AND x.fkDataSourceID = b.pkfkDataSourceID)
+                  AND l.fldInterestStart <= ? AND l.fldEndDate > ?
+                  AND (? IS NULL OR l.fldEndDate >= ?) AND (? IS NULL OR l.fldEndDate <= ?)
+                  AND (? IS NULL OR c.fldISOCode = ?) AND (? IS NULL OR d.fldSourceName = ?)
+                  AND (? IS NULL OR EXISTS (SELECT 1 FROM fimalib_static.tblLegalEntities e
+                      JOIN fimalib_static.tblCountries k ON k.pkfkInstrumentID = e.fkCountryID
+                      WHERE e.pkfkInstrumentID = b.fkIssuerID AND k.fldISOCode = ?))
+                GROUP BY b.pkfkInstrumentID, b.pkfkDataSourceID
+                HAVING count(*) = 1 AND min(p.fldRateKind IN ('fixed', 'zero')) = 1
+                ORDER BY min(l.fldEndDate), b.pkfkInstrumentID""", row -> row.getLong(1),
+                date, date, maturityFrom, maturityFrom, maturityTo, maturityTo, currency, currency, source, source,
+                country, country).stream().distinct().toList();
+    }
+
+    BondData readBond(long id, String sourceName) {
+        List<Source> sources = this.bondSources.get(id);
+        if (sources == null) {
+            sources = this.select("""
+                    SELECT d.pkDataSourceID, d.fldSourceName FROM fimalib_static.tblBonds b
+                    JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = b.pkfkDataSourceID
+                    WHERE b.pkfkInstrumentID = ?""", row -> new Source(row.getLong(1), row.getString(2)), id);
+            this.bondSources.put(id, sources);
+        }
+        List<Source> matching = sources.stream()
+                .filter(source -> sourceName == null || sourceName.equals(source.name)).toList();
+        if (matching.isEmpty()) {
+            throw new ScriptException("Bond " + id + " is unknown" + (sourceName == null ? "" : " to " + sourceName));
+        }
+
+        BondKey key = new BondKey(id, this.bestSource(id, this.accessible(matching)));
+        BondData bond = this.bonds.get(key);
+        if (bond == null) {
+            String name = this.select("SELECT fldDescription FROM fimalib_static.tblInstruments WHERE pkInstrumentID = ?",
+                    row -> row.getString(1), id).get(0);
+            try {
+                bond = new BondData(name, this.reader.readBond(id, key.sourceId), this.reader.readConvention(id, key.sourceId));
+            }
+            catch (BondException ex) {
+                throw new ScriptException(name + ": " + ex.getMessage(), 0, ex);
+            }
+            catch (SQLException ex) {
+                throw failure(ex);
+            }
+            this.bonds.put(key, bond);
+        }
+
+        return bond;
+    }
+
+    /**
+     * The ranking of the sources on the trade date decides whose description of
+     * the bond is used.
+     */
+    private long bestSource(long id, List<Source> sources) {
+        if (sources.size() == 1) return sources.get(0).id;
+
+        if (this.priorities == null) {
+            this.priorities = this.select("""
+                    SELECT pkfkDataSourceID, pkStartDate, fldEndDate, fldRank
+                    FROM fimalib_static.tblSourcePriorities WHERE pkDataDomain = 'static'""",
+                    row -> new Priority(row.getLong(1), row.getObject(2, LocalDate.class),
+                            row.getObject(3, LocalDate.class), row.getInt(4)));
+        }
+        TreeMap<Integer, Set<Long>> ranks = new TreeMap<>();
+        for (Priority priority : this.priorities) {
+            if (priority.start.isAfter(this.context.tradeDate)
+                    || (priority.end != null && priority.end.isBefore(this.context.tradeDate))) continue;
+            if (sources.stream().anyMatch(source -> source.id == priority.sourceId)) {
+                ranks.computeIfAbsent(priority.rank, rank -> new LinkedHashSet<>()).add(priority.sourceId);
+            }
+        }
+        if (ranks.isEmpty() || ranks.firstEntry().getValue().size() > 1) {
+            throw new ScriptException("Several sources describe bond " + id + ", choose one with source: "
+                    + sources.stream().map(Source::name).collect(Collectors.joining("; ")));
+        }
+
+        return ranks.firstEntry().getValue().iterator().next();
+    }
+
+    // ---- Time series ----
+
+    /**
+     * Returns the value for the trade date, or the latest one before it.
+     * 
+     * @param maxAge (Long) the greatest age in calendar days, null for the age
+     * in the selection, or 0 without one
+     */
+    Quote readQuote(long instrument, SeriesFilter filter, Long maxAge) {
+        if (maxAge != null && (maxAge < 0 || maxAge > 36_500)) {
+            throw new ScriptException("maxAge must be between 0 and 36500 days");
+        }
+
+        List<Series> series = this.findSeries(instrument, filter);
+        LocalDate date = this.context.tradeDate;
+        for (Rule rule : this.rules(filter)) {
+            Series match = this.match(series, rule);
+            if (match == null) continue;
+
+            LocalDate from = date.minusDays(maxAge == null ? rule.maxAge : maxAge);
+            Map.Entry<LocalDate, Double> last = this.readValues(match, rule.minQuality, from, date).lastEntry();
+            if (last != null) return new Quote(last.getKey(), last.getValue());
+        }
+
+        throw new ScriptException("Instrument " + instrument + " has no " + filter.measure() + " for " + date);
+    }
+
+    /**
+     * Returns the values of a period. With a selection, the first series of the
+     * ranking that has a value is used for each day.
+     * 
+     * @param to (LocalDate) the last day, null for the trade date
+     */
+    List<Quote> readQuotes(long instrument, SeriesFilter filter, LocalDate from, LocalDate to) {
+        List<Series> series = this.findSeries(instrument, filter);
+        TreeMap<LocalDate, Double> values = new TreeMap<>();
+        for (Rule rule : this.rules(filter)) {
+            Series match = this.match(series, rule);
+            if (match == null) continue;
+
+            this.readValues(match, rule.minQuality, from, to == null ? this.context.tradeDate : to)
+                    .forEach(values::putIfAbsent);
+        }
+
+        return values.entrySet().stream().map(entry -> new Quote(entry.getKey(), entry.getValue())).toList();
+    }
+
+    private List<Series> findSeries(long instrument, SeriesFilter filter) {
+        List<Series> series = this.select("""
+                SELECT s.pkSeriesID, d.pkDataSourceID, d.fldSourceName, s.fldPriceType, t.fldSnapCode, n.fldMIC
+                FROM fimalib_data.tblSeries s
+                JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = s.fkDataSourceID
+                LEFT JOIN fimalib_static.tblSnapTimes t ON t.pkSnapTimeID = s.fkSnapTimeID
+                LEFT JOIN fimalib_static.tblVenues n ON n.pkVenueID = s.fkVenueID
+                WHERE s.fkInstrumentID = ? AND s.fldMeasure = ? AND s.fldFrequency = ?
+                  AND s.fkSecondInstrumentID IS NULL
+                  AND (? IS NULL OR s.fldQuotation = ?) AND (? IS NULL OR n.fldMIC = ?)
+                ORDER BY s.pkSeriesID""",
+                row -> new Series(row.getLong(1), new Source(row.getLong(2), row.getString(3)), row.getString(4),
+                        row.getString(5), row.getString(6)),
+                instrument, filter.measure(), filter.frequency(), filter.quotation(), filter.quotation(), filter.venue(), filter.venue());
+        if (filter.selection() == null) {
+            Rule rule = this.rules(filter).get(0);
+            series = series.stream().filter(rule::accepts).toList();
+        }
+        if (series.isEmpty()) {
+            throw new ScriptException("Instrument " + instrument + " has no time series " + filter.measure()
+                    + " that matches");
+        }
+
+        Set<Source> sources = new LinkedHashSet<>(this.accessible(series.stream().map(Series::source).toList()));
+        return series.stream().filter(item -> sources.contains(item.source)).toList();
+    }
+
+    private Series match(List<Series> series, Rule rule) {
+        List<Series> matching = series.stream().filter(rule::accepts).toList();
+        if (matching.size() > 1) {
+            throw new ScriptException("Several time series match, the choice must be unique: "
+                    + matching.stream().map(Series::toString).collect(Collectors.joining("; ")));
+        }
+
+        return matching.isEmpty() ? null : matching.get(0);
+    }
+
+    private List<Rule> rules(SeriesFilter filter) {
+        if (filter.selection() == null) {
+            return List.of(new Rule(null, filter.source(), filter.closing(), filter.priceType(), filter.minQuality(), 0));
+        }
+
+        List<Long> ids = this.select("""
+                SELECT pkSelectionID FROM fimalib_static.tblSeriesSelections
+                WHERE fldSelectionName = ? AND (fldOwnerGroupID IS NULL OR fldOwnerGroupID IN
+                    (SELECT pkfkGroupID FROM fimalib_user.tblUserGroups WHERE pkfkUserID = ?))""",
+                row -> row.getLong(1), filter.selection(), this.userId);
+        if (ids.size() != 1) {
+            throw new ScriptException((ids.isEmpty() ? "No selection " : "More than one selection ") + filter.selection());
+        }
+
+        return this.select("""
+                SELECT x.fkDataSourceID, t.fldSnapCode, x.fldPriceType, x.fldMinQuality, ifnull(x.fldMaxAgeDays, 0)
+                FROM fimalib_static.tblSeriesSelectionRules x
+                LEFT JOIN fimalib_static.tblSnapTimes t ON t.pkSnapTimeID = x.fkSnapTimeID
+                WHERE x.pkfkSelectionID = ? ORDER BY x.pkRank""",
+                row -> new Rule(row.getObject(1, Long.class), null, row.getString(2), row.getString(3), row.getInt(4),
+                        row.getLong(5)), ids.get(0));
+    }
+
+    /**
+     * Reads the values that were known at the time of the context. The latest
+     * version with the required quality counts. A withdrawn value is missing,
+     * whatever the quality of its earlier versions.
+     */
+    private TreeMap<LocalDate, Double> readValues(Series series, int minQuality, LocalDate from, LocalDate to) {
+        record Version(LocalDate date, BigDecimal value, boolean withdrawn, int quality) {
+        }
+
+        LocalDateTime knownAt = this.context.knownAt;
+        List<Version> versions = this.select("SELECT v.pkValueDate, v.fldValue, v.fldStatus, " + QUALITY + """
+                FROM fimalib_data.tblSeriesValues v
+                WHERE v.pkSeriesID = ? AND v.pkValueDate BETWEEN ? AND ? AND v.fldRecorded <= ?
+                ORDER BY v.pkValueDate, v.pkVersion DESC""",
+                row -> new Version(row.getObject(1, LocalDate.class), row.getBigDecimal(2),
+                        row.getBigDecimal(2) == null || row.getString(3).equals("withdrawn"), row.getInt(4)),
+                knownAt, series.id, from, to, knownAt);
+
+        TreeMap<LocalDate, Double> values = new TreeMap<>();
+        Set<LocalDate> decided = new HashSet<>();
+        for (Version version : versions) {
+            if (decided.contains(version.date) || (!version.withdrawn && version.quality < minQuality)) continue;
+            decided.add(version.date);
+            if (!version.withdrawn) values.put(version.date, version.value.doubleValue());
+        }
+
+        return values;
+    }
+
+    // ---- Helpers ----
+
+    private <T> List<T> select(String sql, RowReader<T> reader, Object... parameters) {
+        try {
+            return this.query(sql, reader, parameters);
+        }
+        catch (SQLException ex) {
+            throw failure(ex);
+        }
+    }
+
+    private <T> List<T> query(String sql, RowReader<T> reader, Object... parameters) throws SQLException {
+        try (PreparedStatement statement = this.connection.prepareStatement(sql)) {
+            statement.setQueryTimeout((int) Math.min(MAX_QUERY_SECONDS, this.run.getRemainingTime().toSeconds() + 1));
+            for (int i = 0; i < parameters.length; i++) statement.setObject(i + 1, parameters[i]);
+            try (ResultSet result = statement.executeQuery()) {
+                List<T> rows = new ArrayList<>();
+                while (result.next()) rows.add(reader.read(result));
+                return rows;
+            }
+        }
+    }
+
+    /**
+     * Scripts can read the message of an error, so it must not contain details
+     * of the database.
+     */
+    private static ScriptException failure(SQLException ex) {
+        return new ScriptException("Market data cannot be read from the database", 0, ex);
+    }
+}

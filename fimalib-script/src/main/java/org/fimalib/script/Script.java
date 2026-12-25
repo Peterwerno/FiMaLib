@@ -30,11 +30,11 @@ public final class Script {
     private final String name;
     private final Statement[] program;
     private final int slots;
-    private final Set<String> inputs;
+    private final Map<String, Type> inputs;
     private final ScriptLimits limits;
     private final int parallelism;
 
-    Script(String name, Statement[] program, int slots, Set<String> inputs, ScriptLimits limits, int parallelism) {
+    Script(String name, Statement[] program, int slots, Map<String, Type> inputs, ScriptLimits limits, int parallelism) {
         this.name = name;
         this.program = program;
         this.slots = slots;
@@ -54,6 +54,13 @@ public final class Script {
      * @return the names of the variables that can be set for a run
      */
     public Set<String> getInputs() {
+        return this.inputs.keySet();
+    }
+
+    /**
+     * @return the types of the variables that can be set for a run, by name
+     */
+    public Map<String, Type> getInputTypes() {
         return this.inputs;
     }
 
@@ -71,7 +78,7 @@ public final class Script {
      */
     public ScriptResult run(Map<String, ?> values) {
         for (String input : values.keySet()) {
-            if (!this.inputs.contains(input)) throw new ScriptException("Script has no input " + input);
+            if (!this.inputs.containsKey(input)) throw new ScriptException("Script has no input " + input);
         }
 
         ScriptRun run = new ScriptRun(this.limits, this.parallelism, Map.copyOf(values));

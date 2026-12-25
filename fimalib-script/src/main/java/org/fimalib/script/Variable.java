@@ -83,6 +83,17 @@ public final class Variable {
         return frame.numbers[this.slot];
     }
 
+    /**
+     * Stores a value from outside of the script.
+     * 
+     * @param frame (Frame) the frame
+     * @param value (Object) a Number, Boolean, String, LocalDate or a List of them
+     * @throws ScriptException if the value does not fit the type of the variable
+     */
+    public void store(Frame frame, Object value) {
+        CoreStatements.setInput(frame, this, value);
+    }
+
     void setObject(Frame frame, Object value) {
         frame.setObject(this.slot, value);
     }

@@ -27,7 +27,6 @@ import org.fimalib.script.Expression;
 import org.fimalib.script.Frame;
 import org.fimalib.script.ScriptCompiler;
 import org.fimalib.script.ScriptElement;
-import org.fimalib.script.ScriptException;
 import org.fimalib.script.Statement;
 import org.fimalib.script.Type;
 import org.fimalib.script.Variable;
@@ -91,11 +90,11 @@ final class SimulationCompiler {
 
         // The statistics are stored in variables outside of the simulation
         for (ScriptElement mean : this.element.getChildren("mean")) {
-            simulation.means.add(new Mean(findResult(mean, results), this.target(mean, "into"), this.target(mean, "error")));
+            simulation.means.add(new Mean(findResult(mean, results), this.compiler.target(mean, "into", Type.DOUBLE), this.compiler.target(mean, "error", Type.DOUBLE)));
         }
         for (ScriptElement quantile : this.element.getChildren("quantile")) {
             simulation.quantiles.add(new Quantile(findResult(quantile, results),
-                    this.compiler.formula(quantile, "level", Type.DOUBLE), this.target(quantile, "into")));
+                    this.compiler.formula(quantile, "level", Type.DOUBLE), this.compiler.target(quantile, "into", Type.DOUBLE)));
         }
 
         return simulation;
@@ -152,16 +151,5 @@ final class SimulationCompiler {
         if (index == null) throw element.error("Unknown result " + element.getAttribute("of"));
 
         return index;
-    }
-
-    private Variable target(ScriptElement element, String attribute) {
-        String name = element.getAttribute(attribute);
-        if (name == null) return null;
-
-        return this.compiler.located(element, () -> {
-            Variable variable = this.compiler.resolveWritable(name);
-            if (variable.getType() != Type.DOUBLE) throw new ScriptException("Variable " + name + " must be double");
-            return variable;
-        });
     }
 }

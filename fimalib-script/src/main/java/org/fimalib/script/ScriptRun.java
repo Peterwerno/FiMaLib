@@ -18,13 +18,16 @@
  */
 package org.fimalib.script;
 
+import java.time.Duration;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 /**
  * One run of a script: its limits, results and threads.
@@ -40,6 +43,7 @@ public final class ScriptRun {
     private final AtomicLong memory = new AtomicLong();
     private final long start = System.nanoTime();
     private final long maxNanos;
+    private final Map<Object, AutoCloseable> resources = new HashMap<>();
     private ExecutorService executor;
 
     ScriptRun(ScriptLimits limits, int parallelism, Map<String, Object> inputs) {
@@ -114,6 +118,33 @@ public final class ScriptRun {
         return this.executor;
     }
 
+    /**
+     * @return the time that is left for this run, at least one millisecond
+     */
+    public Duration getRemainingTime() {
+        return Duration.ofNanos(Math.max(1_000_000, this.maxNanos - (System.nanoTime() - this.start)));
+    }
+
+    /**
+     * Returns something that a building block needs during the whole run, such
+     * as a connection. It is created on first use and closed when the run ends.
+     * Only commands outside of parallel parts may use it.
+     * 
+     * @param owner (Object) the building block
+     * @param type (Class) the type of the resource
+     * @param creator (Supplier) creates the resource
+     * @return the resource of this run
+     */
+    public <T extends AutoCloseable> T getResource(Object owner, Class<T> type, Supplier<T> creator) {
+        AutoCloseable resource = this.resources.get(owner);
+        if (resource == null) {
+            resource = creator.get();
+            this.resources.put(owner, resource);
+        }
+
+        return type.cast(resource);
+    }
+
     int getMaxStringLength() {
         return this.limits.maxStringLength();
     }
@@ -141,5 +172,14 @@ public final class ScriptRun {
 
     void close() {
         if (this.executor != null) this.executor.shutdownNow();
+        for (AutoCloseable resource : this.resources.values()) {
+            try {
+                resource.close();
+            }
+            catch (Exception ex) {
+                // The result of the script does not depend on it
+                System.getLogger(ScriptRun.class.getName()).log(System.Logger.Level.WARNING, "Resource cannot be closed", ex);
+            }
+        }
     }
 }
