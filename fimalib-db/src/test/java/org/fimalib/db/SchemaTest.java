@@ -86,6 +86,7 @@ class SchemaTest {
         // The sample data was written with 1.0.0, so this also tests the upgrade.
         run("schema-1.1.0.sql");
         run("roles-1.1.0.sql");
+        run("schema-1.2.0.sql");
         run("sample-conventions.sql");
     }
 
@@ -109,7 +110,7 @@ class SchemaTest {
 
     @Test
     void versionIsRecordedForEachDatabase() throws SQLException {
-        assertEquals("data 1.0.0, raw 1.0.0, static 1.1.0, user 1.0.0", query("""
+        assertEquals("data 1.0.0, raw 1.0.0, static 1.2.0, user 1.0.0", query("""
                 SELECT group_concat(concat(pkSchemaName, ' ', fldMajorVersion, '.', fldMinorVersion, '.', fldRelease)
                     ORDER BY pkSchemaName SEPARATOR ', ')
                 FROM fimalib_static.tblVersions"""));
@@ -119,6 +120,7 @@ class SchemaTest {
     void secondInstallationChangesNothing() throws SQLException {
         assertThrows(SQLException.class, () -> run("schema-1.0.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.1.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.2.0.sql"));
         assertEquals("4", query("SELECT count(*) FROM fimalib_static.tblVersions"));
     }
 
@@ -321,6 +323,22 @@ class SchemaTest {
         Bond bond = new BondReader(connection).readBond(71, 4);
         assertEquals(1, bond.getCashFlows(LocalDate.of(2029, 2, 15)).size());
         assertEquals(103 + 3.0 * 59 / 365, bond.getCashFlows(LocalDate.of(2029, 2, 15)).get(0).getCashFlow(), 1e-10);
+    }
+
+    /** Business days of the examples in the methodology of the Brazilian treasury (29 April 2024). */
+    @Test
+    void businessDaysInBrazil() throws Exception {
+        FixedRateBond bond = assertInstanceOf(FixedRateBond.class, new BondReader(connection).readBond(72, 4));
+        DaycountConvention daycount = bond.getDaycountConvention();
+        LocalDate settlement = LocalDate.of(2008, 5, 21);
+        assertEquals(532, daycount.getNumerator(settlement, LocalDate.of(2010, 7, 1)));
+        assertEquals(1415, daycount.getNumerator(settlement, LocalDate.of(2014, 1, 1)));
+        // Black Consciousness Day is a holiday since 2024
+        assertEquals(1, daycount.getNumerator(LocalDate.of(2023, 11, 20), LocalDate.of(2023, 11, 21)));
+        assertEquals(0, daycount.getNumerator(LocalDate.of(2024, 11, 20), LocalDate.of(2024, 11, 21)));
+        // From 2 January to 15 March 2012: 53 weekdays without 2 days of carnival
+        assertEquals(10 * 51 / 252.0, bond.getAccruedInterest(LocalDate.of(2012, 3, 15))
+                - bond.getAccruedInterest(LocalDate.of(2012, 1, 2)), 1e-12);
     }
 
     @Test

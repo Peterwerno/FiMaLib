@@ -134,7 +134,7 @@ public class FixedRateBond extends Bond {
         this.maturity = maturity;
         this.couponRate = couponRate;
         this.frequency = frequency;
-        this.daycountConvention = daycountConvention;
+        this.daycountConvention = daycountConvention.forMaturity(maturity);
         this.lastRegularPayment = lastRegularPayment;
 
         LocalDate anchor = lastRegularPayment == null ? maturity : lastRegularPayment;
