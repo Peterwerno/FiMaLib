@@ -155,6 +155,18 @@ public abstract class HolidayRule {
     }
     
     /**
+     * Returns whether the rule is in force on a date, i.e. whether the date is
+     * not before the start date and not after the end date.
+     * 
+     * @param date (LocalDate) the date
+     * @return whether the rule applies on this date (boolean)
+     */
+    protected boolean isInForce(LocalDate date) {
+        if((this.startDate != null) && date.isBefore(this.startDate)) return false;
+        return (this.endDate == null) || !date.isAfter(this.endDate);
+    }
+    
+    /**
      * Returns if a given date is a holiday according to the holiday rule and
      * the given calendar.
      * 

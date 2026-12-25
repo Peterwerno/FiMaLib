@@ -59,6 +59,67 @@ public abstract class Bond extends Instrument {
     public abstract double getAccruedInterest(LocalDate settlementDate) throws DaycountException, BondException;
 
     /**
+     * Returns the yield for a given price without accrued interest.
+     * 
+     * @param settlementDate (LocalDate) the settlement date
+     * @param cleanPrice (double) the clean price per 100 nominal
+     * @param method (YieldMethod) the formula of the market
+     * @return the yield (double), e.g. 0.05 for 5%
+     * @throws DaycountException if the days cannot be calculated
+     * @throws BondException if there is no yield for this price or the method
+     * does not apply to this bond
+     */
+    public abstract double getYield(LocalDate settlementDate, double cleanPrice, YieldMethod method) throws DaycountException, BondException;
+
+    /**
+     * Returns the price without accrued interest (as quoted) for a given yield.
+     * 
+     * @param settlementDate (LocalDate) the settlement date
+     * @param yield (double) the yield, e.g. 0.05 for 5%
+     * @param method (YieldMethod) the formula of the market
+     * @return the clean price per 100 nominal (double)
+     * @throws DaycountException if the days cannot be calculated
+     * @throws BondException if the settlement date or the yield is invalid or
+     * the method does not apply to this bond
+     */
+    public abstract double getCleanPrice(LocalDate settlementDate, double yield, YieldMethod method) throws DaycountException, BondException;
+
+    /**
+     * Returns the yield of a trade. The settlement date and the formula follow
+     * from the rule that is in force on the trade date, no matter when the
+     * calculation is made.
+     * 
+     * @param tradeDate (LocalDate) the trade date
+     * @param cleanPrice (double) the clean price per 100 nominal
+     * @param convention (MarketConvention) the convention of the market
+     * @return the yield (double), e.g. 0.05 for 5%
+     * @throws DaycountException if the days cannot be calculated
+     * @throws BondException if there is no yield for this price or no rule for
+     * this date
+     */
+    public double getYieldOfTrade(LocalDate tradeDate, double cleanPrice, MarketConvention convention) throws DaycountException, BondException {
+        MarketRule rule = convention.getRule(tradeDate);
+        return getYield(rule.getSettlementDate(tradeDate), cleanPrice, rule.getYieldMethod());
+    }
+
+    /**
+     * Returns the clean price of a trade for a given yield. The settlement date
+     * and the formula follow from the rule in force on the trade date.
+     * 
+     * @param tradeDate (LocalDate) the trade date
+     * @param yield (double) the yield, e.g. 0.05 for 5%
+     * @param convention (MarketConvention) the convention of the market
+     * @return the clean price per 100 nominal (double)
+     * @throws DaycountException if the days cannot be calculated
+     * @throws BondException if the yield is invalid or there is no rule for this
+     * date
+     */
+    public double getCleanPriceOfTrade(LocalDate tradeDate, double yield, MarketConvention convention) throws DaycountException, BondException {
+        MarketRule rule = convention.getRule(tradeDate);
+        return getCleanPrice(rule.getSettlementDate(tradeDate), yield, rule.getYieldMethod());
+    }
+
+    /**
      * Returns the price including accrued interest for a zero curve.
      * 
      * @param settlementDate (LocalDate) the settlement date

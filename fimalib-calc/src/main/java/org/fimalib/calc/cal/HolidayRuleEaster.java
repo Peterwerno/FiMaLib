@@ -77,7 +77,8 @@ public class HolidayRuleEaster extends HolidayRule {
      */
     @Override
     public boolean isHoliday(LocalDate date, CalendarBase calendar) {
-                
+        if(!isInForce(date)) return false;
+        
         LocalDate easter = calendar.getEaster(date.getYear());
         
         LocalDate offsetDate = date;

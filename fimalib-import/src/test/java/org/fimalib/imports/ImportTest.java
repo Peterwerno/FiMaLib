@@ -65,10 +65,7 @@ class ImportTest {
                 "SELECT count(*) FROM information_schema.schemata WHERE schema_name LIKE 'fimalib%'"),
                 "The test server already has a FiMaLib database");
         installed = true;
-        String script;
-        try (InputStream in = ImportTest.class.getResourceAsStream("/org/fimalib/db/schema-1.0.0.sql")) {
-            script = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
+        String script = script("schema-1.0.0.sql") + script("schema-1.1.0.sql");
         try (Statement statement = connection.createStatement()) {
             for (String sql : script.replaceAll("(?m)^--.*$", "").split(";\\s*(\\n|$)")) {
                 if (!sql.isBlank()) {
@@ -77,6 +74,12 @@ class ImportTest {
             }
         }
         imports = new Import(database, null);
+    }
+
+    private static String script(String name) throws IOException {
+        try (InputStream in = ImportTest.class.getResourceAsStream("/org/fimalib/db/" + name)) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     @AfterAll
@@ -235,6 +238,12 @@ class ImportTest {
                     + (SELECT count(*) FROM fimalib_static.tblIssuances WHERE fkRawRecordID IS NULL)
                     + (SELECT count(*) FROM fimalib_data.tblSeriesValues v LEFT JOIN fimalib_raw.tblRawRecords r
                         ON r.pkRawRecordID = v.fkRawRecordID WHERE r.pkRawRecordID IS NULL)"""));
+        assertEquals("DE_BILL, DE_GOVT, US_BILL, US_GOVT", text("""
+                SELECT group_concat(DISTINCT c.fldConventionCode ORDER BY c.fldConventionCode SEPARATOR ', ')
+                FROM fimalib_static.tblBonds b
+                JOIN fimalib_static.tblConventions c ON c.pkConventionID = b.fkConventionID"""));
+        assertEquals(0L, database.number("SELECT count(*) FROM fimalib_static.tblBonds "
+                + "WHERE fkConventionID IS NULL OR fldSettlementDays IS NOT NULL"));
         new ReferenceData(database); // a second start creates nothing
         assertEquals(5, count("fimalib_static.tblDataSources"));
         assertEquals(1, count("fimalib_user.tblUsers"));

@@ -88,7 +88,7 @@ class Store {
                 .with("fldMaturityDate", bond.maturity).with("fldSeniority", "senior")
                 .with("fldSecured", "unsecured").with("fldForm", "bookEntry").with("fkCountryOfLawID", country)
                 .with("fldDenomination", bond.denomination).with("fldMinimumAmount", bond.denomination)
-                .with("fldQuotation", "cleanPercent").with("fldSettlementDays", bond.settlementDays)
+                .with("fldQuotation", "cleanPercent").with("fkConventionID", references.convention(bond.convention))
                 .with("fldUseOfProceeds", bond.useOfProceeds).with("fkRawRecordID", rawRecord));
         database.insert("fimalib_static.tblLegs", Row.of("pkfkInstrumentID", id)
                 .with("pkfkDataSourceID", sourceId).with("pkLegNumber", 1).with("fldDirection", 1)

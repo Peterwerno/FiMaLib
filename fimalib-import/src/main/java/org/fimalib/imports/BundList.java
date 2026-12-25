@@ -127,7 +127,7 @@ class BundList implements Source {
         bond.maturity = maturity;
         bond.kind = Bond.Kind.ZERO;
         bond.daycount = "ACT_360";
-        bond.settlementDays = 2;
+        bond.convention = type.equals("Bubill") ? "DE_BILL" : "DE_GOVT";
         bond.useOfProceeds = "none";
         return bond;
     }

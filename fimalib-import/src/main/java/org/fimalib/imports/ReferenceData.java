@@ -66,10 +66,16 @@ class ReferenceData {
     private final Map<Provider, Long> providers = new EnumMap<>(Provider.class);
     private final Map<Provider, Long> codeTypes = new EnumMap<>(Provider.class);
     private final Map<String, Long> instruments = new HashMap<>();
+    private final Map<String, Long> conventions = new HashMap<>();
     private final long userId;
 
     ReferenceData(Database database) throws SQLException {
         this.database = database;
+        // Shipped with the schema. The table is missing before version 1.1.0.
+        for (Map<String, Object> row : database.rows(
+                "SELECT fldConventionCode, pkConventionID FROM fimalib_static.tblConventions")) {
+            conventions.put((String)row.get("fldConventionCode"), ((Number)row.get("pkConventionID")).longValue());
+        }
         for (Provider provider : Provider.values()) {
             providers.put(provider, find("fimalib_static.tblDataSources", "pkDataSourceID",
                     Row.of("fldSourceName", provider.title), Row.of("fldSourceKind", "public")
@@ -100,6 +106,15 @@ class ReferenceData {
     /** Returns the number of a country (DE, US), currency (EUR, DEM, USD), issuer or rate. */
     long instrument(String key) {
         return instruments.get(key);
+    }
+
+    /** Returns the number of a market convention that is shipped with the schema. */
+    long convention(String code) {
+        Long id = conventions.get(code);
+        if (id == null) {
+            throw new IllegalStateException("The convention " + code + " is missing in tblConventions");
+        }
+        return id;
     }
 
     long userId() {
