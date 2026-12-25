@@ -18,6 +18,7 @@
  */
 package org.fimalib.script;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -26,10 +27,12 @@ import java.util.Map;
  * @param values the values as Double, Long, Boolean, String or LocalDate, or a
  * List of them
  * @param operations the number of calculation steps
+ * @param sources the sources of the data that the script has read, in the order
+ * of their first use. Whoever shows the values has to show the credit lines too
  * 
  * @author Peter Werno
  */
-public record ScriptResult(Map<String, Object> values, long operations) {
+public record ScriptResult(Map<String, Object> values, long operations, List<SourceReference> sources) {
     /**
      * Returns a result that is a number.
      * 

@@ -13,21 +13,21 @@ INSERT INTO fimalib_static.tblInstruments (pkInstrumentID,fkInstrumentTypeID,fld
     (15,21,'Two descriptions','local','active');
 INSERT INTO fimalib_static.tblCountries (pkfkInstrumentID,fldISOCode) VALUES (1,'DE');
 INSERT INTO fimalib_static.tblCurrencies (pkfkInstrumentID,fldISOCode,fldDecimals,fldSubunits) VALUES (2,'EUR',2,100);
-INSERT INTO fimalib_static.tblDataSources (pkDataSourceID,fldSourceName,fldSourceKind,fldActive) VALUES
-    (1,'Public','public',1),
-    (2,'Vendor','licensed',1),
-    (3,'Expired','licensed',1),
-    (4,'Display only','licensed',1);
+INSERT INTO fimalib_static.tblDataSources (pkDataSourceID,fldSourceName,fldSourceKind,fldURL,fldActive) VALUES
+    (1,'Public','public','https://example.org/',1),
+    (2,'Vendor','licensed',NULL,1),
+    (3,'Expired','licensed',NULL,1),
+    (4,'Display only','licensed',NULL,1);
 INSERT INTO fimalib_static.tblSourcePriorities (pkDataDomain,pkfkDataSourceID,pkStartDate,fldEndDate,fldRank) VALUES
     ('static',1,'2026-01-01','2026-12-22',1),
     ('static',2,'2026-01-01','2026-12-22',2),
     ('static',2,'2026-12-23',NULL,1);
 INSERT INTO fimalib_static.tblLegalEntities (pkfkInstrumentID,pkfkDataSourceID,fldEntityKind,fkCountryID) VALUES (3,1,'government',1);
-INSERT INTO fimalib_static.tblLicences (pkLicenceID,fldLicenceName,fldStartDate,fldEndDate,fldAllGroups,fldDerivedRule,fldEndAction) VALUES
-    (1,'Public','2020-01-01',NULL,1,'free','block'),
-    (2,'Vendor','2020-01-01',NULL,0,'internal','block'),
-    (3,'Expired','2020-01-01','2020-12-31',1,'internal','block'),
-    (4,'Display only','2020-01-01',NULL,1,'internal','block');
+INSERT INTO fimalib_static.tblLicences (pkLicenceID,fldLicenceName,fldStartDate,fldEndDate,fldAllGroups,fldDerivedRule,fldAttribution,fldEndAction) VALUES
+    (1,'Public','2020-01-01',NULL,1,'free','Source: Public','block'),
+    (2,'Vendor','2020-01-01',NULL,0,'internal',NULL,'block'),
+    (3,'Expired','2020-01-01','2020-12-31',1,'internal','Source: Expired','block'),
+    (4,'Display only','2020-01-01',NULL,1,'internal',NULL,'block');
 INSERT INTO fimalib_static.tblLicenceSources (pkfkLicenceID,pkfkDataSourceID) VALUES (1,1),(2,2),(3,3),(4,4);
 INSERT INTO fimalib_static.tblLicenceUsages (pkfkLicenceID,pkUsage) VALUES
     (1,'display'),(1,'calculate'),(2,'display'),(2,'calculate'),(3,'display'),(3,'calculate'),(4,'display');

@@ -46,6 +46,8 @@ import org.fimalib.script.BuildingBlock;
 import org.fimalib.script.Frame;
 import org.fimalib.script.ScriptEngine;
 import org.fimalib.script.ScriptException;
+import org.fimalib.script.ScriptResult;
+import org.fimalib.script.SourceReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -207,6 +209,48 @@ public class MarketDataTest {
         assertFails("no valid licence for: Vendor", () -> run(2, "2026-12-21", null, "<bond of='14' maturity='d'/>"));
         // The ranking skips sources without a licence
         assertEquals(96.0, quote(2, "2026-12-22", null, "selection='`House`'"));
+    }
+
+    /** Each source is named once, and only if the script got data from it. */
+    @Test
+    public void testSourcesOfResult() throws SQLException {
+        SourceReference open = new SourceReference("Public", "https://example.org/", "Source: Public");
+        SourceReference vendor = new SourceReference("Vendor", null, null);
+        String x = "<variable name='x' type='double' value='0'/>";
+        String quote = "<quote of='10' source='`Public`' closing='`COB_EU`' into='x'/>";
+
+        assertEquals(List.of(), sources(1, "<variable name='i' type='int' value='0'/><instrument code='`B10`' into='i'/>"));
+        assertEquals(List.of(open), sources(1, x + quote + quote));
+        assertEquals(List.of(vendor, open), sources(1, x + "<quote of='10' priceType='`mid`' into='x'/>" + quote));
+        assertEquals(List.of(open), sources(1, x + "<bondYield of='10' price='95' into='x'/>"));
+        assertEquals(List.of(vendor), sources(1, x + "<zeroRate of='24' term='1' into='x'/>"));
+        assertEquals(List.of(open, vendor), sources(1, x + "<bondPrice of='10' curve='24' into='x'/>"));
+        assertEquals(List.of(open, vendor), sources(1, "<variable name='b' type='int[]' value='[]'/><bonds into='b'/>"));
+        assertEquals(List.of(open), sources(2, "<variable name='b' type='int[]' value='[]'/><bonds into='b'/>"));
+
+        // A failed attempt is not a use
+        assertEquals(List.of(open), sources(1, x + "<try><quote of='10' source='`Vendor`' closing='`COB_US`' into='x'/>"
+                + "<catch/></try>" + quote));
+
+        // House: vendor on the 21st, the public source on the other days
+        String quotes = "<variable name='ds' type='date[]' value='[]'/><variable name='vs' type='double[]' value='[]'/>"
+                + "<quotes of='10' from='date(`2026-12-%s`)' selection='`House`' dates='ds' values='vs'/>";
+        assertEquals(List.of(vendor, open), sources(1, quotes.formatted("01")));
+        assertEquals(List.of(vendor), sources(1, quotes.formatted("21")));
+
+        // The credit lines of all valid licences count
+        execute("INSERT INTO fimalib_static.tblLicences (pkLicenceID,fldLicenceName,fldStartDate,fldAllGroups,fldDerivedRule,"
+                + "fldAttribution,fldEndAction) VALUES (9,'Second','2020-01-01',1,'free','Copyright','block')");
+        execute("INSERT INTO fimalib_static.tblLicenceSources (pkfkLicenceID,pkfkDataSourceID) VALUES (9,1)");
+        execute("INSERT INTO fimalib_static.tblLicenceUsages (pkfkLicenceID,pkUsage) VALUES (9,'display'),(9,'calculate')");
+        try {
+            assertEquals("Source: Public; Copyright", sources(1, x + quote).get(0).attribution());
+        }
+        finally {
+            execute("DELETE FROM fimalib_static.tblLicenceUsages WHERE pkfkLicenceID = 9");
+            execute("DELETE FROM fimalib_static.tblLicenceSources WHERE pkfkLicenceID = 9");
+            execute("DELETE FROM fimalib_static.tblLicences WHERE pkLicenceID = 9");
+        }
     }
 
     // ---- Instruments and bonds ----
@@ -524,11 +568,19 @@ public class MarketDataTest {
      * variable d, and ` stands for the quotes of a string.
      */
     private static Map<String, Object> run(long user, String tradeDate, String knownAt, String commands) {
+        return result(user, tradeDate, knownAt, commands).values();
+    }
+
+    private static List<SourceReference> sources(long user, String commands) {
+        return result(user, "2026-12-21", null, commands).sources();
+    }
+
+    private static ScriptResult result(long user, String tradeDate, String knownAt, String commands) {
         String script = "<script xmlns='https://fimalib.org/ns/script/2'><variable name='d' type='date' value='date(`" + tradeDate
                 + "`)'/><marketdata tradeDate='d'" + (knownAt == null ? "" : " knownAt='`" + knownAt + "`'") + ">" + commands
                 + "</marketdata></script>";
         return ScriptEngine.builder().add(new MarketDataBlock(database, user)).build()
-                .compile(script.replace("`", "&apos;")).run().values();
+                .compile(script.replace("`", "&apos;")).run();
     }
 
     private static void assertFails(String message, Executable task) {

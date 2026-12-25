@@ -9,6 +9,8 @@ ScriptResult result = script.run(Map.of("rate", 0.03));
 double price = result.getDouble("price");
 ```
 
+`result.sources()` lists the sources of the data that the script has read with name, address and credit line. It is empty if no building block reads data. In Java, a building block names a source with `ScriptRun.addSource`.
+
 A complete example is [floater.xml](../fimalib-simulation/src/test/resources/org/fimalib/simulation/floater.xml), a floating rate note with a minimum and maximum coupon. `ScriptEngine.getSchema()` returns the XML schema for editors.
 
 ## Commands
