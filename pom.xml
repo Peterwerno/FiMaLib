@@ -26,6 +26,7 @@
         <module>fimalib-script</module>
         <module>fimalib-simulation</module>
         <module>fimalib-db</module>
+        <module>fimalib-import</module>
     </modules>
 
     <properties>
@@ -52,6 +53,11 @@
                 <groupId>org.fimalib</groupId>
                 <artifactId>fimalib-script</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.mariadb.jdbc</groupId>
+                <artifactId>mariadb-java-client</artifactId>
+                <version>3.5.11</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
