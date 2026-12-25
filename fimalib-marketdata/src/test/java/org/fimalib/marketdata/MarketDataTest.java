@@ -39,11 +39,13 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.LongStream;
 import javax.sql.DataSource;
 import org.fimalib.calc.cal.daycount.DAct_Act_ICMA;
 import org.fimalib.instrument.FixedRateBond;
 import org.fimalib.script.BuildingBlock;
 import org.fimalib.script.Frame;
+import org.fimalib.script.Script;
 import org.fimalib.script.ScriptEngine;
 import org.fimalib.script.ScriptException;
 import org.fimalib.script.ScriptResult;
@@ -537,6 +539,27 @@ public class MarketDataTest {
         finally {
             execute("UPDATE fimalib_data.tblSeries SET fldFrequency = 'daily' WHERE pkSeriesID = 2");
         }
+    }
+
+    @Test
+    public void testCurveComparisonExample() throws IOException {
+        Script script = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                .compile(Files.readAllBytes(Path.of("examples/us-bund-curves.xml")));
+        Map<String, Object> values = script.run(Map.of("tradeDate", LocalDate.of(2026, 12, 21),
+                "usCurveName", "Flat curve", "bundCurveName", "Zero curve")).values();
+        List<?> us = (List<?>) values.get("us");
+        List<?> bund = (List<?>) values.get("bund");
+        List<?> differences = (List<?>) values.get("usMinusBundBp");
+        assertEquals(LongStream.rangeClosed(1, 10).boxed().toList(), values.get("years"));
+        assertEquals(10, differences.size());
+        for (int i = 0; i < 10; i++) {
+            assertEquals(100 * curve("zeroRate of='22' term='" + (i + 1) + "' compounding='`annual`'"), (double) us.get(i), 5.1e-4);
+            assertEquals(100 * curve("zeroRate of='20' term='" + (i + 1) + "' compounding='`annual`'"), (double) bund.get(i), 5.1e-4);
+            assertEquals(((double) us.get(i) - (double) bund.get(i)) * 100, (double) differences.get(i), 0.16);
+        }
+
+        assertFails("Zero curve has no rates for 2026-12-20", () -> script.run(Map.of("tradeDate", LocalDate.of(2026, 12, 20),
+                "usCurveName", "Zero curve", "bundCurveName", "Zero curve")));
     }
 
     // ---- Helpers ----
