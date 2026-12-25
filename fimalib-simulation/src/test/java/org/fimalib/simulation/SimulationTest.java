@@ -181,6 +181,32 @@ public class SimulationTest {
     }
 
     @Test
+    void testListsAndProceduresInSimulation() {
+        String text = "<variable name='rates' type='double[]' value='[0.1, 0.2]'/>"
+                + "<procedure name='grow'><parameter name='value' type='double'/><parameter name='k' type='int'/>"
+                + "<parameter name='grown' type='double' value='0' output='true'/>"
+                + "<variable name='parts' type='double[]' value='[value, value * rates[k]]'/>"
+                + "<assign name='grown' value='total(parts)'/></procedure>"
+                + "<procedure name='print'><out value='1'/></procedure><procedure name='indirect'><call procedure='print'/></procedure>"
+                + "<call procedure='grow'><argument name='value' value='1'/><argument name='k' value='1'/><argument name='grown' into='e'/></call>"
+                + simulation("paths='5000' seed='1' years='2' steps='2'", "<state name='s' start='100'/><uniform name='u'/>"
+                + "<timestep><variable name='x' type='double' value='0'/><call procedure='grow'><argument name='value' value='s'/>"
+                + "<argument name='k' value='1 + int(t)'/><argument name='grown' into='x'/></call>"
+                + "<try><if test='u gt 0.5'><then><throw message=\"'skip'\"/></then></if><next name='s' value='x'/>"
+                + "<catch><next name='s' value='x'/></catch></try></timestep>" + END);
+        ScriptEngine.Builder small = engine().limits(ScriptLimits.defaults().withMaxMemoryBytes(20_000));
+        assertEquals(132, run(small, text).getDouble("m"), 1e-9);
+        assertEquals(1.1, run(small, text).getDouble("e"), 1e-12);
+
+        for (String name : new String[] {"print", "indirect"}) {
+            assertFails("not allowed here", text.replace("<timestep>", "<timestep><call procedure='" + name + "'/>"));
+        }
+        assertFails("defined outside", text.replace("<timestep>", "<timestep><append name='rates' value='1'/>"));
+        assertFails("Memory limit", text.replace("<timestep>",
+                "<timestep><variable name='l' type='double[]' value='[]'/><while test='true'><append name='l' value='1'/></while>"));
+    }
+
+    @Test
     void testInvalidValues() {
         String content = "<state name='s' start='0'/><timestep/>" + END;
         assertFails("at least two paths", simulation("paths='1' seed='1' years='1' steps='1'", content));

@@ -8,7 +8,7 @@ Financial Mathematics Library – the open source financial maths library and ma
 | --- | --- |
 | `fimalib-calc` | Numbers, matrices, formula parser, calendars and holiday rules, daycount conventions |
 | `fimalib-instrument` | Yield curves (linear, cubic splines) and valuation of fixed rate bonds and bills with a yield or a zero curve, market conventions |
-| `fimalib-script` | [XML based script language](fimalib-script/README.md) with formulas, variables, conditions and loops |
+| `fimalib-script` | [XML based script language](fimalib-script/README.md) with formulas, lists, loops, procedures and error handling |
 | `fimalib-simulation` | Monte Carlo simulation as a building block of the script language |
 | `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB, reading bonds with their market conventions |
 | `fimalib-import` | [Import](fimalib-import/README.md) of German and US government bonds from official sources |

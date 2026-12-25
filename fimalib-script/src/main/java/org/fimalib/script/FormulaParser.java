@@ -64,7 +64,7 @@ final class FormulaParser {
     }
 
     private static final Set<String> SPECIAL_FUNCTIONS = Set.of("abs", "sgn", "int", "round",
-            "min", "max", "if", "sum", "prod", "date", "year", "month", "day", "len");
+            "min", "max", "if", "sum", "prod", "date", "year", "month", "day", "len", "total");
 
     private final String text;
     private final ScriptCompiler compiler;
@@ -297,7 +297,7 @@ final class FormulaParser {
     }
 
     private Expression parsePower() {
-        Expression base = this.parseValue();
+        Expression base = this.parseElement();
         if (!this.accept("^")) return base;
 
         if (++this.depth > ScriptLimits.MAX_FORMULA_DEPTH / 4) throw this.error("Formula is nested too deeply");
@@ -306,6 +306,61 @@ final class FormulaParser {
 
         this.requireNumbers(base, exponent);
         return Expression.ofNumber(Type.DOUBLE, f -> Math.pow(base.number(f), exponent.number(f)), base, exponent);
+    }
+
+    /**
+     * Parses a value, optionally with an index: list[1].
+     */
+    private Expression parseElement() {
+        Expression value = this.parseValue();
+        if (!this.accept("[")) return value;
+
+        Type type = value.getType();
+        if (!type.isList() || type == Type.EMPTY_LIST) throw this.error("Expected a list, but found " + type);
+        Expression index = this.require(Type.INT, this.parseOr());
+        this.expect("]");
+
+        Type element = type.getElementType();
+        return element.isPrimitive()
+                ? Expression.ofNumber(element, f -> ((ScriptList) value.object(f)).getNumber(index.number(f)), value, index)
+                : Expression.ofObject(element, f -> ((ScriptList) value.object(f)).getObject(index.number(f)), value, index);
+    }
+
+    private Expression parseList() {
+        if (this.accept("]")) return Expression.ofObject(Type.EMPTY_LIST, f -> new ScriptList(null, 0));
+
+        Expression[] elements = this.parseArguments("]");
+        Type type = elements[0].getType();
+        for (Expression element : elements) {
+            boolean numbers = type.isNumeric() && element.getType().isNumeric();
+            if (type != element.getType() && !numbers) throw this.error("All elements of a list must have the same type");
+            if (numbers) type = commonType(type, element.getType());
+        }
+
+        Type common = type;
+        return Expression.ofObject(type.getListType(), f -> {
+            ScriptList list = new ScriptList(common, elements.length);
+            for (Expression element : elements) {
+                if (common.isPrimitive()) list.addNumber(finite(element.number(f)));
+                else list.addObject(element.object(f));
+            }
+            return list;
+        }, elements);
+    }
+
+    private static double finite(double value) {
+        if (!Double.isFinite(value)) throw new ScriptException("Element of a list is not a finite number (" + value + ")");
+        return value;
+    }
+
+    private Expression[] parseArguments(String end) {
+        List<Expression> list = new ArrayList<>();
+        do {
+            list.add(this.parseOr());
+        } while (this.accept(","));
+        this.expect(end);
+
+        return list.toArray(new Expression[0]);
     }
 
     private Expression parseValue() {
@@ -318,6 +373,7 @@ final class FormulaParser {
             this.expect(")");
             return value;
         }
+        if (this.accept("[")) return this.parseList();
         if (isDigit(c) || c == '.') return this.parseNumber();
         if (c == '\'') return this.parseString();
         if (isLetter(c)) return this.parseName();
@@ -392,14 +448,7 @@ final class FormulaParser {
     private Expression parseCall(String name) {
         if (name.equals("sum") || name.equals("prod")) return this.parseSeries(name);
 
-        List<Expression> list = new ArrayList<>();
-        if (!this.accept(")")) {
-            do {
-                list.add(this.parseOr());
-            } while (this.accept(","));
-            this.expect(")");
-        }
-        Expression[] arguments = list.toArray(new Expression[0]);
+        Expression[] arguments = this.accept(")") ? new Expression[0] : this.parseArguments(")");
 
         DoubleUnaryOperator function = FUNCTIONS.get(name);
         if (function != null) {
@@ -429,6 +478,7 @@ final class FormulaParser {
                 };
             }
             case "min", "max" -> {
+                if (arguments.length == 1 && arguments[0].getType().isList()) return this.aggregate(name, arguments[0]);
                 if (arguments.length < 2) throw this.error(name + " needs at least two arguments");
                 this.requireNumbers(arguments);
                 boolean min = name.equals("min");
@@ -466,13 +516,44 @@ final class FormulaParser {
                 };
             }
             case "len" -> {
-                Expression x = this.require(Type.STRING, this.single(name, arguments));
+                Expression x = this.single(name, arguments);
+                if (x.getType().isList()) return Expression.ofNumber(Type.INT, f -> ((ScriptList) x.object(f)).size(), x);
+                this.require(Type.STRING, x);
                 return Expression.ofNumber(Type.INT, f -> ((String) x.object(f)).length(), x);
+            }
+            case "total" -> {
+                return this.aggregate(name, this.single(name, arguments));
             }
             default -> {
                 return this.callFunction(name, arguments);
             }
         }
+    }
+
+    /**
+     * Calculates total, min or max of a list of numbers.
+     */
+    private Expression aggregate(String name, Expression list) {
+        if (list.getType() != Type.DOUBLE_LIST && list.getType() != Type.INT_LIST) {
+            throw this.error("Expected a list of numbers, but found " + list.getType());
+        }
+
+        DoubleBinaryOperator operator = switch (name) {
+            case "min" -> Math::min;
+            case "max" -> Math::max;
+            default -> Double::sum;
+        };
+        return Expression.ofNumber(list.getType().getElementType(), f -> {
+            ScriptList values = (ScriptList) list.object(f);
+            f.charge(values.size());
+            if (values.size() == 0) {
+                if (name.equals("total")) return 0;
+                throw new ScriptException("The list is empty");
+            }
+            double result = values.getNumber(1);
+            for (int i = 2; i <= values.size(); i++) result = operator.applyAsDouble(result, values.getNumber(i));
+            return result;
+        }, list);
     }
 
     private Expression callFunction(String name, Expression[] arguments) {

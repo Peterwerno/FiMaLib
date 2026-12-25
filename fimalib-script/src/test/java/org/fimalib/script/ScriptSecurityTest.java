@@ -124,6 +124,70 @@ public class ScriptSecurityTest {
     }
 
     @Test
+    void testLimitsCannotBeCaught() {
+        ScriptLimits limits = ScriptLimits.defaults().withMaxOperations(1_000_000);
+        String endless = "<while test='true'/>";
+        String[] sources = {
+            "<try>" + endless + "<catch><out value='1'/></catch></try>",
+            "<try>" + endless + "<finally>" + endless + "</finally></try>",
+            "<while test='true'><try>" + endless + "<catch/></try></while>",
+            "<while test='true'><try><throw message=\"'again'\"/><catch/></try></while>"};
+        for (String source : sources) {
+            assertInstanceOf(ScriptLimitException.class, assertRejected(limits, START + source + "</script>"));
+        }
+    }
+
+    @Test
+    void testMemory() {
+        ScriptLimits limits = ScriptLimits.defaults().withMaxMemoryBytes(10_000_000);
+        String list = "<variable name='x' type='int[]' value='[1]'/>";
+        String[] sources = {
+            // One list that grows, also with texts
+            list + "<while test='true'><append name='x' value='1'/></while>",
+            "<variable name='s' type='string[]' value='[]'/><variable name='t' type='string' value=\"'" + "a".repeat(1000) + "'\"/>"
+                + "<while test='true'><append name='s' value='t + t'/></while>",
+            // Copies in nested loops, each of them fits
+            list + "<for variable='i' start='2' end='500000'><append name='x' value='i'/></for>"
+                + "<foreach variable='a' in='x'><foreach variable='b' in='x'><foreach variable='c' in='x'/></foreach></foreach>",
+            // Results count as well
+            list + "<for variable='i' start='2' end='200000'><append name='x' value='i'/></for><out value='x'/><out name='y' value='x'/>"};
+        for (String source : sources) {
+            ScriptException ex = assertRejected(limits, START + source + "</script>");
+            assertInstanceOf(ScriptLimitException.class, ex);
+            assertMessage("Memory limit", ex);
+        }
+    }
+
+    @Test
+    void testMemoryIsReturned() {
+        // Uses the same variables again and again, never more than 1 MB
+        ScriptLimits limits = ScriptLimits.defaults().withMaxMemoryBytes(1_000_000);
+        ScriptEngine.builder().limits(limits).build().compile(START
+                + "<for variable='i' start='1' end='200'><variable name='x' type='int[]' value='[]'/>"
+                + "<for variable='j' start='1' end='5000'><append name='x' value='j'/></for>"
+                + "<try><foreach variable='k' in='x'><throw message=\"'stop'\"/></foreach><catch/></try></for></script>").run();
+    }
+
+    @Test
+    void testNestedProcedures() {
+        // Each procedure calls the previous one
+        StringBuilder chain = new StringBuilder(START + "<procedure name='p0'/>");
+        for (int i = 1; i <= 1000; i++) {
+            chain.append("<procedure name='p" + i + "'><call procedure='p" + (i - 1) + "'/></procedure>");
+        }
+        assertMessage("nested too deeply", assertRejected(chain + "</script>"));
+
+        // The deepest allowed nesting still runs, and 2^60 calls are stopped
+        StringBuilder tree = new StringBuilder(START + "<procedure name='p0'/>");
+        for (int i = 1; i <= 190; i++) {
+            String call = "<call procedure='p" + (i - 1) + "'/>";
+            tree.append("<procedure name='p" + i + "'>" + (i > 130 ? call + call : call) + "</procedure>");
+        }
+        assertInstanceOf(ScriptLimitException.class,
+                assertRejected(ScriptLimits.defaults().withMaxOperations(1_000_000), tree + "<call procedure='p190'/></script>"));
+    }
+
+    @Test
     void testNesting() {
         String[] formulas = {
             "(".repeat(1900) + "1" + ")".repeat(1900),

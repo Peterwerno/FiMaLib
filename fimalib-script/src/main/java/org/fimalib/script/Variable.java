@@ -64,14 +64,19 @@ public final class Variable {
      * finite are rejected, so an error shows up where it happens.
      */
     public void set(Frame frame, double value) {
+        this.check(this.type, value);
+        frame.numbers[this.slot] = value;
+    }
+
+    double check(Type expected, double value) {
         if (!Double.isFinite(value)) {
             throw new ScriptException("Value of " + this.name + " is not a finite number (" + value + ")");
         }
-        if (this.type == Type.INT && (value != Math.rint(value) || Math.abs(value) > Type.MAX_INT)) {
+        if (expected == Type.INT && (value != Math.rint(value) || Math.abs(value) > Type.MAX_INT)) {
             throw new ScriptException("Value of " + this.name + " is not a valid whole number (" + value + ")");
         }
 
-        frame.numbers[this.slot] = value;
+        return value;
     }
 
     public double get(Frame frame) {
@@ -79,7 +84,59 @@ public final class Variable {
     }
 
     void setObject(Frame frame, Object value) {
-        frame.objects[this.slot] = value;
+        frame.setObject(this.slot, value);
+    }
+
+    private ScriptList getList(Frame frame) {
+        return (ScriptList) frame.objects[this.slot];
+    }
+
+    /**
+     * Copies a list into this variable.
+     */
+    void setList(Frame frame, ScriptList list) {
+        frame.charge(list.size() / 8);
+        this.setObject(frame, list.copyAs(this.type.getElementType()));
+    }
+
+    /**
+     * Changes one element of a list, indexes start with 1.
+     */
+    void assignElement(Frame frame, double index, Expression value) {
+        Type element = this.type.getElementType();
+        if (element.isPrimitive()) {
+            double number = value.number(frame);
+            this.check(element, number);
+            this.getList(frame).setNumber(index, number);
+            return;
+        }
+
+        Object object = value.object(frame);
+        ScriptList list = this.getList(frame);
+        long before = list.bytes();
+        list.setObject(index, object);
+        frame.hold(list.bytes() - before);
+    }
+
+    /**
+     * Adds an element at the end of a list.
+     */
+    void append(Frame frame, Expression value) {
+        Type element = this.type.getElementType();
+        ScriptList list = this.getList(frame);
+        // Growing copies the list, both copies exist for a moment
+        frame.getRun().requireMemory(list.bytesToGrow());
+
+        long before = list.bytes();
+        if (element.isPrimitive()) {
+            double number = value.number(frame);
+            this.check(element, number);
+            list.addNumber(number);
+        }
+        else {
+            list.addObject(value.object(frame));
+        }
+        frame.hold(list.bytes() - before);
     }
 
     /**
@@ -87,14 +144,8 @@ public final class Variable {
      */
     void assign(Frame frame, Expression value) {
         if (this.type.isPrimitive()) this.set(frame, value.number(frame));
+        else if (this.type.isList()) this.setList(frame, (ScriptList) value.object(frame));
         else this.setObject(frame, value.object(frame));
-    }
-
-    /**
-     * @return the value as Double, Long, Boolean, String or LocalDate
-     */
-    Object toJava(Frame frame) {
-        return toJava(this.type, this.type.isPrimitive() ? frame.numbers[this.slot] : 0, frame.objects[this.slot]);
     }
 
     static Object toJava(Type type, double number, Object object) {
@@ -103,6 +154,7 @@ public final class Variable {
             case INT -> (long) number;
             case BOOLEAN -> number != 0;
             case STRING, DATE -> object;
+            default -> ((ScriptList) object).toJava();
         };
     }
 }

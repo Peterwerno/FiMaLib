@@ -79,9 +79,11 @@ public abstract class Expression {
     }
 
     /**
-     * Calculates the value as Double, Long, Boolean, String or LocalDate.
+     * Calculates the value as Double, Long, Boolean, String or LocalDate,
+     * a list as List.
      */
     Object toJava(Frame frame) {
+        if (this.type.isList()) return ((ScriptList) this.object(frame)).toJava();
         if (!this.type.isPrimitive()) return this.object(frame);
 
         double value = this.number(frame);

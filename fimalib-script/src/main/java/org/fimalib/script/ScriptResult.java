@@ -23,7 +23,8 @@ import java.util.Map;
 /**
  * The results of a script: one value for each name used in an out element.
  * 
- * @param values the values as Double, Long, Boolean, String or LocalDate
+ * @param values the values as Double, Long, Boolean, String or LocalDate, or a
+ * List of them
  * @param operations the number of calculation steps
  * 
  * @author Peter Werno
