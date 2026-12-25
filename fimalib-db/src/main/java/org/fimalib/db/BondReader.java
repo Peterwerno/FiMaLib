@@ -99,6 +99,8 @@ public class BondReader {
     /**
      * Returns a bond with fixed coupons or a bill. If daycount convention or
      * frequency are empty, the convention at the start of interest provides them.
+     * Daycount conventions that count business days use the payment calendar of
+     * the leg, or the settlement calendar if they come from the convention.
      *
      * @throws BondException if the bond is unknown or its terms are not supported
      */
@@ -134,6 +136,10 @@ public class BondReader {
                     ? readConvention(instrumentId, sourceId).getRule(start) : null;
             DaycountConvention daycount = daycountCode == null ? terms.getDaycountConvention()
                     : readDaycount(daycountCode);
+            Long calendarId = result.getObject("fkPaymentCalendarID", Long.class);
+            if (calendarId != null) {
+                daycount = daycount.forCalendar(readCalendar(calendarId));
+            }
             if (frequency == null) {
                 frequency = terms.getFrequency();
             }
@@ -164,11 +170,12 @@ public class BondReader {
                 "SELECT * FROM fimalib_static.tblConventionRules WHERE pkfkConventionID = ?", conventionId);
                 ResultSet result = statement.executeQuery()) {
             while (result.next()) {
+                Calendar calendar = readCalendar(result.getLong("fkSettlementCalendarID"));
                 known.put(result.getObject("pkStartDate", LocalDate.class),
-                        new MarketRule(result.getInt("fldSettlementDays"),
-                                readCalendar(result.getLong("fkSettlementCalendarID")),
+                        new MarketRule(result.getInt("fldSettlementDays"), calendar,
                                 YieldMethod.ofCode(result.getString("fldYieldMethod")),
-                                readDaycount(result.getString("fldDaycount")), result.getInt("fldFrequency")));
+                                readDaycount(result.getString("fldDaycount")).forCalendar(calendar),
+                                result.getInt("fldFrequency")));
             }
         }
         rules.put(conventionId, known);

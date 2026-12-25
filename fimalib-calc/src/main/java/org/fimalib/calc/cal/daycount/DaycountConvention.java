@@ -19,6 +19,7 @@
 package org.fimalib.calc.cal.daycount;
 
 import java.time.LocalDate;
+import org.fimalib.calc.cal.Calendar;
 
 /**
  * This interface describes all the methods that a Daycount convention
@@ -48,5 +49,31 @@ public interface DaycountConvention {
      */
     public default double getAccrualFraction(LocalDate startDate, LocalDate endDate, LocalDate periodStart, LocalDate periodEnd, int frequency) throws DaycountException {
         return getFraction(startDate, endDate);
+    }
+
+    /**
+     * Returns this convention for an instrument with the given maturity date.
+     * 
+     * Only conventions with a special rule for the maturity date, such as
+     * 30E/360 ISDA, override this method. All others return themselves.
+     * 
+     * @param maturity (LocalDate) the maturity date of the instrument
+     * @return the convention to use for this instrument (DaycountConvention)
+     */
+    public default DaycountConvention forMaturity(LocalDate maturity) {
+        return this;
+    }
+
+    /**
+     * Returns this convention with the given holiday calendar.
+     * 
+     * Only conventions that count business days, such as Bus/252, override this
+     * method. All others return themselves.
+     * 
+     * @param calendar (Calendar) the calendar with the holidays
+     * @return the convention with this calendar (DaycountConvention)
+     */
+    public default DaycountConvention forCalendar(Calendar calendar) {
+        return this;
     }
 }

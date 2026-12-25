@@ -56,7 +56,7 @@ public class DiscountBill extends Bond {
         this.currency = currency;
         this.issueDate = issueDate;
         this.maturity = maturity;
-        this.daycountConvention = daycountConvention;
+        this.daycountConvention = daycountConvention.forMaturity(maturity);
     }
 
     public Currency getCurrency() {

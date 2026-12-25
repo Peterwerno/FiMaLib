@@ -21,10 +21,12 @@ package org.fimalib.instrument;
 import java.time.LocalDate;
 import java.util.Currency;
 import java.util.List;
+import org.fimalib.calc.cal.daycount.D30E_360_ISDA;
 import org.fimalib.calc.cal.daycount.D30E_360_ISMA;
 import org.fimalib.calc.cal.daycount.D30U_360_SIA;
 import org.fimalib.calc.cal.daycount.DAct_Act_ICMA;
 import org.fimalib.calc.cal.daycount.DAct_365;
+import org.fimalib.calc.cal.daycount.DAct_365L;
 import org.fimalib.calc.cal.daycount.DaycountConvention;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -313,5 +315,16 @@ public class FixedRateBondTest {
         assertThrows(IllegalArgumentException.class, () -> irregular("2020-02-15", null, "2030-02-15", "2030-02-15", 0.04, 2, new DAct_Act_ICMA(), false));
         assertThrows(IllegalArgumentException.class, () -> irregular("2020-02-15", null, "2020-01-15", "2030-02-15", 0.04, 2, new DAct_Act_ICMA(), false));
         assertThrows(IllegalArgumentException.class, () -> irregular("2020-02-15", "2030-02-15", "2029-08-15", "2030-02-15", 0.04, 2, new DAct_Act_ICMA(), false));
+    }
+
+    @Test
+    public void testDaycountConventionsKnowTheMaturity() throws Exception {
+        // Short last coupon until the end of February: 28 - 0 days instead of 30
+        FixedRateBond german = irregular("2023-01-31", null, "2025-01-31", "2025-02-28", 0.036, 1, new D30E_360_ISDA(), false);
+        checkCoupons(german, "2023-01-31", "2024-01-31", 3.6, "2025-01-31", 3.6, "2025-02-28", 0.28);
+
+        // The last coupon period would end in the leap year 2024, but the bond is redeemed before
+        FixedRateBond sterling = irregular("2022-11-15", null, "2023-11-15", "2023-12-15", 0.0365, 4, new DAct_365L(), false);
+        assertEquals(0.3, sterling.getCashFlows(date("2023-11-15")).get(0).getCashFlow() - 100.0, 1e-12);
     }
 }

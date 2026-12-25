@@ -19,3 +19,13 @@ INSERT INTO fimalib_static.tblLegs (pkfkInstrumentID,pkfkDataSourceID,pkLegNumbe
     (71,4,1,1,2,100,'2025-02-15','2029-02-15','2030-04-15','following',0,0);
 INSERT INTO fimalib_static.tblLegPeriods (pkfkInstrumentID,pkfkDataSourceID,pkfkLegNumber,pkStartDate,fldRateKind,fldRate) VALUES
     (71,4,1,'2025-02-15','fixed',0.03);
+
+-- Business days in Brazil
+INSERT INTO fimalib_static.tblInstruments (pkInstrumentID,fkInstrumentTypeID,fldDescription,fldOrigin,fldStatus) VALUES
+    (72,21,'Zinstage Bus/252','local','active');
+INSERT INTO fimalib_static.tblBonds (pkfkInstrumentID,pkfkDataSourceID,fkIssuerID,fkCurrencyID,fldMaturityDate,fldQuotation) VALUES
+    (72,4,10,2,'2014-01-01','cleanPercent');
+INSERT INTO fimalib_static.tblLegs (pkfkInstrumentID,pkfkDataSourceID,pkLegNumber,fldDirection,fkCurrencyID,fldNotional,fldInterestStart,fldEndDate,fldFrequency,fldDaycount,fldBusinessDayRule,fldAdjustInterest,fldEndOfMonth,fkPaymentCalendarID)
+SELECT 72,4,1,1,2,100,'2008-01-01','2014-01-01',2,'BUS_252','following',0,0,pkCalendarID FROM fimalib_static.tblCalendars WHERE fldCalendarCode = 'BR_ANBIMA';
+INSERT INTO fimalib_static.tblLegPeriods (pkfkInstrumentID,pkfkDataSourceID,pkfkLegNumber,pkStartDate,fldRateKind,fldRate) VALUES
+    (72,4,1,'2008-01-01','fixed',0.10);
