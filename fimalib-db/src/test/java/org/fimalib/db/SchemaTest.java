@@ -317,6 +317,13 @@ class SchemaTest {
     }
 
     @Test
+    void irregularLastCouponIsRead() throws Exception {
+        Bond bond = new BondReader(connection).readBond(71, 4);
+        assertEquals(1, bond.getCashFlows(LocalDate.of(2029, 2, 15)).size());
+        assertEquals(103 + 3.0 * 59 / 365, bond.getCashFlows(LocalDate.of(2029, 2, 15)).get(0).getCashFlow(), 1e-10);
+    }
+
+    @Test
     void unsupportedBondsAreRejected() {
         BondReader reader = new BondReader(connection);
         assertThrows(BondException.class, () -> reader.readBond(30, 1)); // steps, floating, callable

@@ -58,6 +58,7 @@ A bond refers to a convention such as `DE_GOVT` with `tblBonds.fkConventionID`. 
 - **The trade date decides**, not the date of the calculation. A trade of 23 December 2026 is settled in T+2 whenever it is calculated.
 - **A change of the market is a new row** with its first trade date. It can be entered in advance. Existing rows are only changed if they were wrong, because this changes past results.
 - **Terms of a bond do not follow the market.** Daycount convention and frequency are in `tblLegs`. If they are empty, the rule at the start of interest provides them, and they stay the same for the life of the bond.
+- **Irregular coupons:** `fldFirstPayment` in `tblLegs` is needed for a long first coupon, `fldLastRegularPayment` (the coupon date before the last coupon) for a short or long last coupon. A bond that only pays at maturity has its interest start there.
 - **Exceptions:** `fldSettlementDays` and `fkSettlementCalendarID` in `tblBonds` take precedence at all times. Leave them empty unless the bond always differs. If the difference changes over time, create a convention for it.
 - **A date before the first rule is an error.** FiMaLib does not guess.
 
