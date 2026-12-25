@@ -63,6 +63,17 @@ final class MarketData implements AutoCloseable {
               ORDER BY r.fldReviewed DESC, r.pkReviewID DESC LIMIT 1), 2)
             """;
 
+    /** The same for a state s of a curve. A review can be limited to one source. */
+    private static final String CURVE_QUALITY = """
+            ifnull((SELECT r.fldLevel FROM fimalib_static.tblQualityReviews r
+              WHERE r.fldDataArea = 'curve' AND r.fkCurveID = s.fkCurveID
+                AND (r.fkDataSourceID IS NULL OR r.fkDataSourceID = s.fkDataSourceID)
+                AND (r.fldFromDate IS NULL OR r.fldFromDate <= s.fldCurveDate)
+                AND (r.fldToDate IS NULL OR r.fldToDate >= s.fldCurveDate)
+                AND r.fldReviewed >= s.fldRecorded AND r.fldReviewed <= ?
+              ORDER BY r.fldReviewed DESC, r.pkReviewID DESC LIMIT 1), 2)
+            """;
+
     /**
      * @param tradeDate the date of the trades and prices
      * @param knownAt only data recorded up to this time (UTC) is used
@@ -97,6 +108,9 @@ final class MarketData implements AutoCloseable {
     private record BondKey(long id, long sourceId) {
     }
 
+    private record CurveKey(CurveFilter filter, Context context) {
+    }
+
     private interface RowReader<T> {
         T read(ResultSet row) throws SQLException;
     }
@@ -109,6 +123,7 @@ final class MarketData implements AutoCloseable {
     private final Set<Long> licensed;
     private final Map<Long, List<Source>> bondSources = cache();
     private final Map<BondKey, BondData> bonds = cache();
+    private final Map<CurveKey, CurveData> curves = cache();
     private List<Priority> priorities;
     private Context context;
 
@@ -342,9 +357,7 @@ final class MarketData implements AutoCloseable {
      * in the selection, or 0 without one
      */
     Quote readQuote(long instrument, SeriesFilter filter, Long maxAge) {
-        if (maxAge != null && (maxAge < 0 || maxAge > 36_500)) {
-            throw new ScriptException("maxAge must be between 0 and 36500 days");
-        }
+        if (maxAge != null) SeriesFilter.checkMaxAge(maxAge);
 
         List<Series> series = this.findSeries(instrument, filter);
         LocalDate date = this.context.tradeDate;
@@ -467,6 +480,93 @@ final class MarketData implements AutoCloseable {
         }
 
         return values;
+    }
+
+    // ---- Curves ----
+
+    /**
+     * Returns the state of a curve on the trade date, or the latest one before
+     * it within the greatest age. The latest version with the required quality
+     * counts.
+     */
+    CurveData readCurve(CurveFilter filter) {
+        CurveKey key = new CurveKey(filter, this.context);
+        CurveData curve = this.curves.get(key);
+        if (curve == null) {
+            curve = this.loadCurve(filter);
+            this.curves.put(key, curve);
+        }
+
+        return curve;
+    }
+
+    private CurveData loadCurve(CurveFilter filter) {
+        record Definition(String name, String currency, String kind, String compounding, String daycount,
+                String interpolation, String extrapolation) {
+        }
+        record Snapshot(String id, LocalDate date) {
+        }
+
+        List<Definition> definitions = this.select("""
+                SELECT i.fldDescription, u.fldISOCode, c.fldCurveKind, c.fldCompounding, c.fldDaycount,
+                    c.fldInterpolation, c.fldExtrapolation
+                FROM fimalib_static.tblCurves c
+                JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = c.pkfkInstrumentID
+                LEFT JOIN fimalib_static.tblCurrencies u ON u.pkfkInstrumentID = c.fkCurrencyID
+                WHERE c.pkfkInstrumentID = ?""",
+                row -> new Definition(row.getString(1), row.getString(2), row.getString(3), row.getString(4),
+                        row.getString(5), row.getString(6), row.getString(7)), filter.curve());
+        if (definitions.isEmpty()) throw new ScriptException("Instrument " + filter.curve() + " is not a curve");
+
+        Definition curve = definitions.get(0);
+        long source = this.curveSource(curve.name, filter);
+        LocalDate date = this.context.tradeDate;
+        List<Snapshot> snapshots = this.select("SELECT s.pkSnapshotID, s.fldCurveDate, " + CURVE_QUALITY + """
+                AS quality FROM fimalib_data.tblCurveSnapshots s
+                WHERE s.fkCurveID = ? AND s.fkDataSourceID = ? AND s.fldCurveDate BETWEEN ? AND ? AND s.fldRecorded <= ?
+                HAVING quality >= ? ORDER BY s.fldCurveDate DESC, s.fldVersion DESC LIMIT 1""",
+                row -> new Snapshot(row.getString(1), row.getObject(2, LocalDate.class)),
+                this.context.knownAt, filter.curve(), source, date.minusDays(filter.maxAge()), date, this.context.knownAt,
+                filter.minQuality());
+        if (snapshots.isEmpty()) throw new ScriptException(curve.name + " has no rates for " + date);
+
+        Snapshot snapshot = snapshots.get(0);
+        Map<String, Double> parameters = new TreeMap<>();
+        this.select("SELECT pkParameter, fldValue FROM fimalib_data.tblCurveParameters WHERE pkfkSnapshotID = ?",
+                row -> parameters.put(row.getString(1), row.getDouble(2)), snapshot.id);
+        TreeMap<Double, Double> points = new TreeMap<>();
+        this.select("""
+                SELECT pkTerm, fldValue FROM fimalib_data.tblCurvePoints
+                WHERE pkfkSnapshotID = ? AND pkPointKind = ? AND pkSecondAxis = 0""",
+                row -> points.put(row.getDouble(1), row.getDouble(2)), snapshot.id, curve.kind);
+        try {
+            return new CurveData(curve.name, curve.currency == null ? "" : curve.currency, curve.kind, curve.compounding,
+                    this.reader.readDaycount(curve.daycount), curve.interpolation, curve.extrapolation, snapshot.date,
+                    parameters, points);
+        }
+        catch (SQLException ex) {
+            throw failure(ex);
+        }
+    }
+
+    private long curveSource(String name, CurveFilter filter) {
+        List<Source> sources = this.select("""
+                SELECT d.pkDataSourceID, d.fldSourceName FROM fimalib_static.tblDataSources d
+                WHERE EXISTS (SELECT 1 FROM fimalib_data.tblCurveSnapshots s
+                    WHERE s.fkCurveID = ? AND s.fkDataSourceID = d.pkDataSourceID)""",
+                row -> new Source(row.getLong(1), row.getString(2)), filter.curve()).stream()
+                .filter(source -> filter.source() == null || filter.source().equals(source.name)).toList();
+        if (sources.isEmpty()) {
+            throw new ScriptException(name + " has no rates" + (filter.source() == null ? "" : " from " + filter.source()));
+        }
+
+        List<Source> accessible = this.accessible(sources);
+        if (accessible.size() > 1) {
+            throw new ScriptException("Several sources have rates for " + name + ", choose one: "
+                    + accessible.stream().map(Source::name).collect(Collectors.joining("; ")));
+        }
+
+        return accessible.get(0).id;
     }
 
     // ---- Helpers ----

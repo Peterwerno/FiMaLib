@@ -19,10 +19,12 @@
 package org.fimalib.imports;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Date;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -199,6 +201,58 @@ class Store {
                 .with("fldValue", value).with("fldRecorded", Import.now()).with("fldStatus", "final")
                 .with("fkRawRecordID", rawRecord).with("fkRunID", runId));
         return true;
+    }
+
+    /**
+     * Saves the state of a curve on a date. If a parameter or point differs from
+     * the stored state, the whole curve becomes a new version.
+     *
+     * @param curve the name of the curve
+     * @param parameters the parameters by their names, or an empty map
+     * @param points the points, or an empty list
+     * @return true if something was written
+     */
+    boolean saveCurve(String curve, LocalDate date, Map<String, BigDecimal> parameters, List<CurvePoint> points,
+            UUID rawRecord) throws SQLException {
+        long curveId = references.instrument(curve);
+        Map<String, BigDecimal> values = new HashMap<>();
+        parameters.forEach((name, value) -> values.put(name, round(value)));
+        points.forEach(point -> values.put(point.tenor(), round(point.value())));
+        Map<String, Object> latest = database.row("SELECT pkSnapshotID, fldVersion "
+                + "FROM fimalib_data.tblCurveSnapshots WHERE fkCurveID = ? AND fldCurveDate = ? AND fkDataSourceID = ? "
+                + "ORDER BY fldVersion DESC LIMIT 1", curveId, date, sourceId);
+        if (latest != null) {
+            Map<String, BigDecimal> stored = new HashMap<>();
+            for (Map<String, Object> row : database.rows("SELECT pkParameter AS name, fldValue "
+                    + "FROM fimalib_data.tblCurveParameters WHERE pkfkSnapshotID = ? UNION ALL "
+                    + "SELECT fldTenor, fldValue FROM fimalib_data.tblCurvePoints WHERE pkfkSnapshotID = ?",
+                    latest.get("pkSnapshotID"), latest.get("pkSnapshotID"))) {
+                stored.put((String)row.get("name"), round((BigDecimal)row.get("fldValue")));
+            }
+            if (stored.equals(values)) {
+                return false;
+            }
+        }
+        UUID id = Import.newId();
+        database.insert("fimalib_data.tblCurveSnapshots", Row.of("pkSnapshotID", id).with("fkCurveID", curveId)
+                .with("fldCurveDate", date).with("fkDataSourceID", sourceId)
+                .with("fldVersion", latest == null ? 1 : ((Number)latest.get("fldVersion")).intValue() + 1)
+                .with("fldRecorded", Import.now()).with("fkRunID", runId).with("fkRawRecordID", rawRecord));
+        for (String name : parameters.keySet()) {
+            database.insert("fimalib_data.tblCurveParameters", Row.of("pkfkSnapshotID", id)
+                    .with("pkParameter", name).with("fldValue", values.get(name)));
+        }
+        for (CurvePoint point : points) {
+            database.insert("fimalib_data.tblCurvePoints", Row.of("pkfkSnapshotID", id)
+                    .with("pkPointKind", point.kind()).with("pkTerm", point.term()).with("pkSecondAxis", 0)
+                    .with("fldTenor", point.tenor()).with("fldValue", values.get(point.tenor())));
+        }
+        return true;
+    }
+
+    /** Rounds to the precision of the database, otherwise every import would find a difference. */
+    private static BigDecimal round(BigDecimal value) {
+        return value.setScale(12, RoundingMode.HALF_UP);
     }
 
     private long findSeries(long bond, String measure) throws SQLException {

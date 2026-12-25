@@ -94,10 +94,81 @@
   <xs:element name="bondPrice" substitutionGroup="statement">
     <xs:complexType>
       <xs:attribute name="of" type="formula" use="required"/>
-      <xs:attribute name="yield" type="formula" use="required"/>
       <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="yield" type="formula"/>
+      <xs:attribute name="curve" type="formula"/>
+      <xs:attribute name="spread" type="formula"/>
+      <xs:attribute name="curveSource" type="formula"/>
+      <xs:attribute name="curveQuality" type="formula"/>
+      <xs:attribute name="curveMaxAge" type="formula"/>
       <xs:attribute name="source" type="formula"/>
       <xs:attribute name="settlement" type="name"/>
       <xs:attribute name="accrued" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="bondSpread" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="price" type="formula" use="required"/>
+      <xs:attribute name="curve" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="curveSource" type="formula"/>
+      <xs:attribute name="curveQuality" type="formula"/>
+      <xs:attribute name="curveMaxAge" type="formula"/>
+      <xs:attribute name="settlement" type="name"/>
+      <xs:attribute name="accrued" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="curve" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="quality" type="formula"/>
+      <xs:attribute name="maxAge" type="formula"/>
+      <xs:attribute name="name" type="name"/>
+      <xs:attribute name="currency" type="name"/>
+      <xs:attribute name="kind" type="name"/>
+      <xs:attribute name="compounding" type="name"/>
+      <xs:attribute name="date" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="zeroRate" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="term" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="compounding" type="formula"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="quality" type="formula"/>
+      <xs:attribute name="maxAge" type="formula"/>
+      <xs:attribute name="date" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="parRate" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="term" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="quality" type="formula"/>
+      <xs:attribute name="maxAge" type="formula"/>
+      <xs:attribute name="date" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="discountFactor" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="to" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="quality" type="formula"/>
+      <xs:attribute name="maxAge" type="formula"/>
+      <xs:attribute name="date" type="name"/>
     </xs:complexType>
   </xs:element>

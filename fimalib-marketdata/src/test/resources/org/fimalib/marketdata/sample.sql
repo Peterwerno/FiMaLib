@@ -109,3 +109,52 @@ INSERT INTO fimalib_static.tblSeriesSelectionRules (pkfkSelectionID,pkRank,fkDat
     (1,2,1,1,'reference',3,3),
     (2,1,2,NULL,NULL,2,NULL),
     (3,1,1,NULL,NULL,2,NULL);
+
+-- Curves: 20 zero, 21 par, 22 zero with points, 23 of two sources, 24 vendor only, 25 US dollar
+INSERT INTO fimalib_static.tblInstruments (pkInstrumentID,fkInstrumentTypeID,fldDescription,fldOrigin,fldStatus) VALUES
+    (5,11,'US dollar','local','active'),
+    (20,13,'Zero curve','local','active'),
+    (21,13,'Par curve','local','active'),
+    (22,13,'Flat curve','local','active'),
+    (23,13,'Two sources','local','active'),
+    (24,13,'Vendor curve','local','active'),
+    (25,13,'Dollar curve','local','active');
+INSERT INTO fimalib_static.tblCurrencies (pkfkInstrumentID,fldISOCode,fldDecimals,fldSubunits) VALUES (5,'USD',2,100);
+INSERT INTO fimalib_static.tblCurves (pkfkInstrumentID,fldCurveKind,fkCurrencyID,fldCompounding,fldDaycount,fldInterpolation,fldExtrapolation) VALUES
+    (20,'zero',2,'annual','ACT_365','svensson','none'),
+    (21,'par',2,'semiannual','ACT_365','linear','none'),
+    (22,'zero',2,'continuous','ACT_365','linear','flat'),
+    (23,'zero',2,'annual','ACT_365','linear','flat'),
+    (24,'zero',2,'annual','ACT_365','linear','flat'),
+    (25,'zero',5,'annual','ACT_365','linear','flat');
+INSERT INTO fimalib_static.tblProcedures (pkProcedureID,fldProcedureName,fldKind,fldPurpose) VALUES (1,'Test','import','import');
+INSERT INTO fimalib_static.tblProcedureVersions (pkProcedureVersionID,fkProcedureID,fldVersion,fldChecksum) VALUES (1,1,1,'x');
+INSERT INTO fimalib_data.tblRuns (pkRunID,fkProcedureVersionID,fldUserID,fldStarted,fldStatus,fldSoftwareVersion) VALUES (1,1,1,'2026-12-18','ok','1');
+-- Curve 20: corrected on 22 December after the review
+INSERT INTO fimalib_data.tblCurveSnapshots (pkSnapshotID,fkCurveID,fldCurveDate,fkDataSourceID,fldVersion,fldRecorded,fkRunID) VALUES
+    ('00000000-0000-7000-8000-000000000001',20,'2026-12-18',1,1,'2026-12-18 18:00',1),
+    ('00000000-0000-7000-8000-000000000002',20,'2026-12-21',1,1,'2026-12-21 18:00',1),
+    ('00000000-0000-7000-8000-000000000003',20,'2026-12-21',1,2,'2026-12-22 09:00',1),
+    ('00000000-0000-7000-8000-000000000004',21,'2026-12-21',1,1,'2026-12-21 18:00',1),
+    ('00000000-0000-7000-8000-000000000005',22,'2026-12-21',1,1,'2026-12-21 18:00',1),
+    ('00000000-0000-7000-8000-000000000006',23,'2026-12-21',1,1,'2026-12-21 18:00',1),
+    ('00000000-0000-7000-8000-000000000007',23,'2026-12-21',2,1,'2026-12-21 18:00',1),
+    ('00000000-0000-7000-8000-000000000008',24,'2026-12-21',2,1,'2026-12-21 18:00',1),
+    ('00000000-0000-7000-8000-000000000009',25,'2026-12-21',1,1,'2026-12-21 18:00',1);
+INSERT INTO fimalib_data.tblCurveParameters (pkfkSnapshotID,pkParameter,fldValue)
+SELECT s.pkSnapshotID, p.pkParameter, p.fldValue + if(p.pkParameter = 'beta0', 0.001 * right(s.pkSnapshotID, 1), 0)
+FROM fimalib_data.tblCurveSnapshots s JOIN (
+    SELECT 'beta0' AS pkParameter, 0.04 AS fldValue UNION SELECT 'beta1', -0.01 UNION SELECT 'beta2', 0
+    UNION SELECT 'beta3', 0 UNION SELECT 'tau1', 2 UNION SELECT 'tau2', 5) p
+WHERE s.fkCurveID = 20;
+INSERT INTO fimalib_data.tblCurvePoints (pkfkSnapshotID,pkPointKind,pkTerm,pkSecondAxis,fldTenor,fldValue) VALUES
+    ('00000000-0000-7000-8000-000000000004','par',1,0,'1Y',0.03),
+    ('00000000-0000-7000-8000-000000000004','par',3,0,'3Y',0.04),
+    ('00000000-0000-7000-8000-000000000005','zero',1,0,'1Y',0.03),
+    ('00000000-0000-7000-8000-000000000006','zero',1,0,'1Y',0.01),
+    ('00000000-0000-7000-8000-000000000007','zero',1,0,'1Y',0.02),
+    ('00000000-0000-7000-8000-000000000008','zero',1,0,'1Y',0.02),
+    ('00000000-0000-7000-8000-000000000009','zero',1,0,'1Y',0.02);
+INSERT INTO fimalib_static.tblQualityReviews (fldDataArea,fkCurveID,fkDataSourceID,fldFromDate,fldToDate,fldLevel,fldReviewed,fldReviewUserID) VALUES
+    ('curve',20,1,'2026-12-19',NULL,3,'2026-12-21 20:00',2),
+    ('curve',20,2,NULL,NULL,0,'2026-12-24 20:00',2);

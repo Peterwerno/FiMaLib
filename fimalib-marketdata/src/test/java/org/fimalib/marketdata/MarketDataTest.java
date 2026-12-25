@@ -282,6 +282,104 @@ public class MarketDataTest {
         assertFails("Bond 2035: ", () -> run(1, "2035-02-15", null, command));
     }
 
+    // ---- Curves ----
+
+    /** beta0 is 0.043 on the 21st, 0.042 before the correction and 0.041 on the 18th. */
+    @Test
+    public void testZeroRate() {
+        double shape = -0.01 * (1 - Math.exp(-1)); // for 2 years with tau1 = 2
+        assertEquals(0.043 + shape, curve("zeroRate of='20' term='2'"), EPSILON);
+        assertEquals(Math.log(1.043 + shape), curve("zeroRate of='20' term='2' compounding='`continuous`'"), EPSILON);
+        assertEquals(0.03, curve("zeroRate of='22' term='5'"), EPSILON);
+        assertEquals(Math.exp(0.03) - 1, curve("zeroRate of='22' term='5' compounding='`annual`'"), EPSILON);
+
+        assertFails("Par curve has par rates, but zero rates are needed", () -> curve("zeroRate of='21' term='2'"));
+        assertFails("Zero curve has zero rates, but par rates are needed", () -> curve("parRate of='20' term='2'"));
+        assertFails("Instrument 10 is not a curve", () -> curve("zeroRate of='10' term='2'"));
+        assertFails("The term must be greater than 0", () -> curve("zeroRate of='20' term='0'"));
+        assertFails("Compounding of zero rates must be", () -> curve("zeroRate of='20' term='2' compounding='`simple`'"));
+    }
+
+    @Test
+    public void testParRate() {
+        assertEquals(0.03, curve("parRate of='21' term='1'"), EPSILON);
+        assertEquals(0.035, curve("parRate of='21' term='2'"), EPSILON);
+        assertEquals(0.04, curve("parRate of='21' term='3'"), EPSILON);
+        assertFails("Par curve has no rate for 3.5 years, only from 1.0 to 3.0", () -> curve("parRate of='21' term='3.5'"));
+    }
+
+    @Test
+    public void testDiscountFactor() {
+        assertEquals(1, curve("discountFactor of='20' to='d'"));
+        assertEquals(Math.exp(-0.03 * 730 / 365), curve("discountFactor of='22' to='d + 730'"), EPSILON);
+        assertFails("Zero curve: ", () -> curve("discountFactor of='20' to='d - 1'"));
+        assertFails("zero rates are needed", () -> curve("discountFactor of='21' to='d + 730'"));
+    }
+
+    @Test
+    public void testStateOfCurve() {
+        double shape = -0.01 * (1 - Math.exp(-1));
+        String rate = "zeroRate of='20' term='2' ";
+        assertEquals(0.042 + shape, curve(1, "2026-12-21", "2026-12-22T08:00:00Z", rate), EPSILON);
+        assertEquals(0.043 + shape, curve(1, "2026-12-21", "2026-12-22T10:00:00Z", rate), EPSILON);
+        // The review came before the correction and does not cover the 18th
+        assertEquals(0.042 + shape, curve(rate + "quality='`gold`'"), EPSILON);
+        assertFails("Zero curve has no rates for 2026-12-18", () -> curve(1, "2026-12-18", null, rate + "quality='`gold`'"));
+        assertFails("Zero curve has no rates", () -> curve(1, "2026-12-21", "2026-12-21T19:00:00Z", rate + "quality='`gold`'"));
+
+        assertFails("Zero curve has no rates for 2026-12-20", () -> curve(1, "2026-12-20", null, rate));
+        assertFails("Zero curve has no rates for 2026-12-20", () -> curve(1, "2026-12-20", null, rate + "maxAge='1'"));
+        assertEquals(0.041 + shape, curve(1, "2026-12-20", null, rate + "maxAge='2'"), EPSILON);
+        assertFails("maxAge must be", () -> curve(rate + "maxAge='-1'"));
+        assertFails("Quality must be", () -> curve(rate + "quality='`bronze`'"));
+
+        Map<String, Object> values = run(1, "2026-12-20", null, "<variable name='a' type='string' value='``'/>"
+                + "<variable name='b' type='string' value='``'/><variable name='c' type='string' value='``'/>"
+                + "<variable name='e' type='string' value='``'/>"
+                + "<curve of='20' maxAge='5' name='a' currency='b' kind='c' compounding='e' date='d'/>"
+                + "<out name='all' value='[a, b, c, e]'/><out name='d' value='d'/>");
+        assertEquals(Map.of("all", List.of("Zero curve", "EUR", "zero", "annual"), "d", LocalDate.of(2026, 12, 18)), values);
+    }
+
+    @Test
+    public void testLicenceOfCurve() {
+        assertFails("Several sources have rates for Two sources, choose one: Public; Vendor", () -> curve("zeroRate of='23' term='1'"));
+        assertEquals(0.02, curve("zeroRate of='23' term='1' source='`Vendor`'"));
+        assertEquals(0.01, curve(2, "2026-12-21", null, "zeroRate of='23' term='1'"));
+        assertEquals(0.02, curve("zeroRate of='24' term='1'"));
+        for (String command : List.of("zeroRate of='24' term='1'", "discountFactor of='24' to='d'",
+                "bondPrice of='10' curve='24'", "bondSpread of='10' price='95' curve='24'")) {
+            assertFails("no valid licence for: Vendor", () -> curve(2, "2026-12-21", null, command));
+        }
+        assertFails("has no rates from Unknown", () -> curve("zeroRate of='20' term='1' source='`Unknown`'"));
+    }
+
+    @Test
+    public void testBondWithCurve() {
+        double price = curve("bondPrice of='10' curve='22'");
+        LocalDate settlement = LocalDate.of(2026, 12, 23);
+        double expected = -2.5 * settlement.toEpochDay() / 365 + 2.5 * LocalDate.of(2026, 2, 15).toEpochDay() / 365;
+        for (int year = 2027; year <= 2035; year++) {
+            long days = LocalDate.of(year, 2, 15).toEpochDay() - settlement.toEpochDay();
+            expected += (year == 2035 ? 102.5 : 2.5) * Math.exp(-0.03 * days / 365);
+        }
+        assertEquals(expected, price, 1e-9);
+        assertEquals(0, curve("bondSpread of='10' curve='22' price='" + price + "'"), 1e-10);
+
+        double cheaper = curve("bondPrice of='10' curve='22' spread='0.01'");
+        assertEquals(0.01, curve("bondSpread of='10' curve='22' price='" + cheaper + "'"), 1e-10);
+        assertTrue(cheaper < price);
+
+        // Bill: settlement on 23 December 2026, maturity 84 days later
+        assertEquals(100 * Math.exp(-0.03 * 84 / 365), curve("bondPrice of='11' curve='22'"), 1e-9);
+        // An older curve counts from the trade date
+        assertEquals(100 * Math.exp(-0.03 * 83 / 365), curve(1, "2026-12-22", null, "bondPrice of='11' curve='22' curveMaxAge='3'"), 1e-9);
+
+        assertFails("Bond 2035: ", () -> curve("bondPrice of='10' curve='22' spread='1e9'"));
+        assertFails("Bond 2035 is in EUR, but Dollar curve in USD", () -> curve("bondPrice of='10' curve='25'"));
+        assertFails("Par curve has par rates, but zero rates are needed", () -> curve("bondPrice of='10' curve='21'"));
+    }
+
     // ---- Connection ----
 
     @Test
@@ -347,6 +445,21 @@ public class MarketDataTest {
         }
     }
 
+    @Test
+    public void testSpreadExample() throws IOException, SQLException {
+        execute("UPDATE fimalib_data.tblSeries SET fldFrequency = 'monthly' WHERE pkSeriesID = 2");
+        try {
+            Map<String, Object> values = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                    .compile(Files.readAllBytes(Path.of("examples/bund-spreads.xml")))
+                    .run(Map.of("tradeDate", LocalDate.of(2026, 12, 21), "curveName", "Zero curve")).values();
+            assertEquals(List.of("Bond 2035"), values.get("name"));
+            assertEquals(3L, values.get("withoutResult"));
+        }
+        finally {
+            execute("UPDATE fimalib_data.tblSeries SET fldFrequency = 'daily' WHERE pkSeriesID = 2");
+        }
+    }
+
     // ---- Helpers ----
 
     private static double quote(String tradeDate, String filter) {
@@ -356,6 +469,15 @@ public class MarketDataTest {
     private static double quote(long user, String tradeDate, String knownAt, String filter) {
         return (double) run(user, tradeDate, knownAt, "<variable name='x' type='double' value='0'/>"
                 + "<quote of='10' " + filter + " into='x'/><out name='x' value='x'/>").get("x");
+    }
+
+    private static double curve(String command) {
+        return curve(1, "2026-12-21", null, command);
+    }
+
+    private static double curve(long user, String tradeDate, String knownAt, String command) {
+        return (double) run(user, tradeDate, knownAt, "<variable name='x' type='double' value='0'/>"
+                + "<" + command + " into='x'/><out name='x' value='x'/>").get("x");
     }
 
     private static List<?> bonds(long user, String tradeDate, String filter) {

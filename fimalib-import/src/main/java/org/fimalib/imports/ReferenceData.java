@@ -43,13 +43,23 @@ class ReferenceData {
     static final int TYPE_LEGAL_ENTITY = 3;
     static final int TYPE_CURRENCY = 11;
     static final int TYPE_RATE = 12;
+    static final int TYPE_CURVE = 13;
     static final int TYPE_BOND = 21;
+
+    /** Names of the curves. */
+    static final String CURVE_BUND = "German government zero curve, Bundesbank";
+    static final String CURVE_EURO_AAA = "Euro area AAA government zero curve, ECB";
+    static final String CURVE_EURO_ALL = "Euro area government zero curve, all ratings, ECB";
+    static final String CURVE_TREASURY = "US Treasury par curve";
 
     /** Data sources. The last two decide on the use of the identifiers only. */
     enum Provider {
         TREASURY("U.S. Treasury Fiscal Data", "https://fiscaldata.treasury.gov/"),
         FINANZAGENTUR("Bundesrepublik Deutschland - Finanzagentur GmbH", "https://www.deutsche-finanzagentur.de/"),
         BUNDESBANK("Deutsche Bundesbank, prices of German government securities", "https://www.bundesbank.de/"),
+        BUNDESBANK_STATISTICS("Deutsche Bundesbank, statistics", "https://www.bundesbank.de/"),
+        ECB("European Central Bank, ECB Data Portal", "https://data.ecb.europa.eu/"),
+        TREASURY_RATES("U.S. Department of the Treasury, interest rate statistics", "https://home.treasury.gov/"),
         ISIN("ISIN", null),
         CUSIP("CUSIP", null);
 
@@ -103,7 +113,7 @@ class ReferenceData {
         return codeTypes.get(provider);
     }
 
-    /** Returns the number of a country (DE, US), currency (EUR, DEM, USD), issuer or rate. */
+    /** Returns the number of a country (DE, US), currency (EUR, DEM, USD), issuer, rate or curve. */
     long instrument(String key) {
         return instruments.get(key);
     }
@@ -139,6 +149,17 @@ class ReferenceData {
                 "Quelle: Deutsche Bundesbank",
                 "The prices are determined at the Frankfurt Stock Exchange. Ask the Bundesbank before publishing them.",
                 "display", "calculate");
+        licence(Provider.BUNDESBANK_STATISTICS, "Bundesbank, terms of the website", true,
+                "Quelle: Deutsche Bundesbank",
+                "Storing, copying and passing on is permitted, also for business. The information must not be altered.",
+                "display", "calculate", "export", "redistribute", "website");
+        licence(Provider.ECB, "ESCB statistics, free reuse", true, "Source: ECB statistics",
+                "Free of charge if the source is quoted. The statistics and their metadata must not be modified.",
+                "display", "calculate", "export", "redistribute", "website");
+        licence(Provider.TREASURY_RATES, "U.S. Treasury interest rate statistics, work of the US government", true,
+                "Source: U.S. Department of the Treasury",
+                "The website has no terms of use for the rates. Works of the US government have no copyright in the US.",
+                "display", "calculate", "export", "redistribute", "website");
         // ISIN and CUSIP have no licence on purpose: their use has not been clarified.
     }
 
@@ -171,6 +192,11 @@ class ReferenceData {
         rate("HICP excluding tobacco, euro area, unrevised", "inflation", "EUR", null, "index");
         rate("CPI-U, U.S. city average, not seasonally adjusted", "inflation", "USD", null, "index");
         rate("13-week Treasury bill, high rate at auction", "term", "USD", "3M", "rate");
+        // The compounding follows from the definitions of the sources, see README.md.
+        curve(CURVE_BUND, "zero", "EUR", "German government", "annual", "svensson");
+        curve(CURVE_EURO_AAA, "zero", "EUR", "AAA governments", "continuous", "svensson");
+        curve(CURVE_EURO_ALL, "zero", "EUR", "governments", "continuous", "svensson");
+        curve(CURVE_TREASURY, "par", "USD", "US government", "semiannual", "linear");
     }
 
     private void country(String code, String name) throws SQLException {
@@ -194,6 +220,15 @@ class ReferenceData {
         create("rate/" + name, name, TYPE_RATE, name, "fimalib_static.tblReferenceRates",
                 Row.of("fldRateKind", kind).with("fkCurrencyID", instrument(currency))
                         .with("fldTenor", tenor).with("fldUnit", unit));
+    }
+
+    private void curve(String name, String kind, String currency, String issuers, String compounding,
+            String interpolation) throws SQLException {
+        create("curve/" + name, name, TYPE_CURVE, name, "fimalib_static.tblCurves",
+                Row.of("fldCurveKind", kind).with("fkCurrencyID", instrument(currency))
+                        .with("fldIssuerGroup", issuers).with("fldCompounding", compounding)
+                        .with("fldDaycount", "ACT_365").with("fldInterpolation", interpolation)
+                        .with("fldExtrapolation", "none"));
     }
 
     private void create(String uuidKey, String key, int type, String name, String table, Row values)

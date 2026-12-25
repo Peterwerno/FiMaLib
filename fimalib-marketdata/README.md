@@ -1,6 +1,6 @@
 # FiMaLib Market Data
 
-A building block of the [script language](../fimalib-script/README.md) that reads bonds and prices from the [FiMaLib database](../fimalib-db/README.md), and a program that runs scripts from the command line. It never writes to the database.
+A building block of the [script language](../fimalib-script/README.md) that reads bonds, prices and yield curves from the [FiMaLib database](../fimalib-db/README.md), and a program that runs scripts from the command line. It never writes to the database.
 
 ```xml
 <variable name="id" type="int" value="0"/>
@@ -14,9 +14,18 @@ A building block of the [script language](../fimalib-script/README.md) that read
 </marketdata>
 ```
 
+With a curve instead of a yield:
+
+```xml
+<instrument name="'German government zero curve, Bundesbank'" into="curve"/>
+<zeroRate of="curve" term="10.0" into="rate"/>
+<bondPrice of="id" curve="curve" into="fair"/>
+<bondSpread of="id" price="price" curve="curve" into="spread"/>
+```
+
 ## Running a script
 
-[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`, see [fimalib-import](../fimalib-import/README.md).
+[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. See [fimalib-import](../fimalib-import/README.md).
 
     mvn package
     export FIMALIB_DB_URL=jdbc:mariadb://localhost/ FIMALIB_DB_USER=fimalib FIMALIB_DB_PASSWORD=... FIMALIB_USER_ID=...
@@ -53,6 +62,12 @@ Attributes in *italics* name variables that receive a result. They have to exist
 | `<quotes of from to ...>` *dates values* | Reads the prices of a period into two lists. Without `to` it ends on the trade date |
 | `<bondYield of price source>` *into settlement accrued* | Calculates the yield of a clean price |
 | `<bondPrice of yield source>` *into settlement accrued* | Calculates the clean price of a yield |
+| `<bondPrice of curve spread source>` *into settlement accrued* | Calculates the clean price with a zero curve. The optional `spread` is added to all zero rates |
+| `<bondSpread of price curve source>` *into settlement accrued* | Calculates the spread over a zero curve (z-spread) of a clean price |
+| `<curve of>` *name currency kind compounding date* | Reads what a curve consists of, `kind` is `zero` or `par` |
+| `<zeroRate of term compounding>` *into date* | Reads the zero rate for a term in years. `compounding` converts it to `'annual'` or `'continuous'`, otherwise it is as published |
+| `<parRate of term>` *into date* | Reads the par rate for a term in years |
+| `<discountFactor of to>` *into date* | Calculates the discount factor from the trade date to another date |
 
 Settlement date and yield formula follow from the [market convention](../fimalib-db/README.md#market-conventions) on the trade date. Numbers of instruments are valid in one installation only.
 
@@ -75,11 +90,20 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 - **`selection`** names a ranking in `tblSeriesSelections` and replaces the first four attributes. The first series with a suitable value is used.
 - **Gold** is a value that was reviewed after it was recorded. If it is corrected later, the reviewed version counts until the correction has been reviewed. A withdrawn value is missing in any case.
 
+### Curves
+
+- Zero and par curves are not mixed. `zeroRate`, `discountFactor` and the valuation of bonds fail with a par curve such as that of the US Treasury, `parRate` fails with a zero curve.
+- Curves with the parameters of Svensson have a rate for every term, but see the [range](../fimalib-import/README.md#curves) of the source. Between points the rates are interpolated linearly. Outside of the points the script fails, unless the definition of the curve says `flat`.
+- `source`, `quality` and `maxAge` have the same meaning as for prices. In `bondPrice` and `bondSpread` they are called `curveSource`, `curveQuality` and `curveMaxAge`, because `source` is the source of the bond.
+- If an older curve is used because of `maxAge`, its rates count from the trade date.
+- A spread has the compounding of its curve. Spreads over curves with different compounding cannot be compared directly.
+- The currencies of bond and curve must be the same.
+
 ### Repeating a calculation
 
 - The trade date is always given by the script. There is no function for the current date.
-- `knownAt` uses only prices and reviews that were recorded up to this time. Without it, the start of the run counts. Pass it if a result has to be repeated later.
-- The terms of bonds, codes, conventions, rankings and licences have no history. If they are changed, results can change.
+- `knownAt` uses only prices, curves and reviews that were recorded up to this time. Without it, the start of the run counts. Pass it if a result has to be repeated later.
+- The terms of bonds, codes, conventions, definitions of curves, rankings and licences have no history. If they are changed, results can change.
 
 ## Access
 
@@ -90,7 +114,9 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 
 ## Known gaps
 
-- Zero curves, single trades (`tblPriceObservations`) and results of auctions cannot be read yet.
+- US bonds cannot be valued with a curve, because zero rates have not been derived from the par rates of the US Treasury.
+- Curves with cubic splines, forward rates and histories of curves are not supported yet.
+- Single trades (`tblPriceObservations`) and results of auctions cannot be read yet.
 - Reading licensed data is not recorded in `tblAccessLog`, and runs are not recorded in `tblRuns`.
 - Floating rate, inflation linked and callable bonds have prices, but no terms and yields.
 

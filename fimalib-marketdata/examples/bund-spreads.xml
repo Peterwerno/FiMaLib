@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Compares the prices of German government securities with the zero curve of the Bundesbank -->
+<script xmlns="https://fimalib.org/ns/script/2" name="Bund spreads">
+  <variable name="tradeDate" type="date" value="date('2026-12-23')" input="true"/>
+  <variable name="curveName" type="string" value="'German government zero curve, Bundesbank'" input="true"/>
+
+  <variable name="curve" type="int" value="0"/>
+  <variable name="ids" type="int[]" value="[]"/>
+  <variable name="names" type="string[]" value="[]"/>
+  <variable name="prices" type="double[]" value="[]"/>
+  <variable name="curvePrices" type="double[]" value="[]"/>
+  <variable name="spreads" type="double[]" value="[]"/>
+  <variable name="withoutResult" type="int" value="0"/>
+
+  <marketdata tradeDate="tradeDate">
+    <instrument name="curveName" into="curve"/>
+    <bonds country="'DE'" currency="'EUR'" into="ids"/>
+    <foreach variable="id" in="ids">
+      <variable name="name" type="string" value="''"/>
+      <variable name="price" type="double" value="0"/>
+      <variable name="curvePrice" type="double" value="0"/>
+      <variable name="spread" type="double" value="0"/>
+      <try>
+        <quote of="id" priceType="'reference'" into="price"/>
+        <bond of="id" name="name"/>
+        <bondPrice of="id" curve="curve" into="curvePrice"/>
+        <bondSpread of="id" price="price" curve="curve" into="spread"/>
+
+        <append name="names" value="name"/>
+        <append name="prices" value="price"/>
+        <append name="curvePrices" value="round(curvePrice * 1e3) / 1e3"/>
+        <!-- in basis points -->
+        <append name="spreads" value="round(spread * 1e6) / 100"/>
+        <catch>
+          <assign name="withoutResult" value="withoutResult + 1"/>
+        </catch>
+      </try>
+    </foreach>
+  </marketdata>
+
+  <out name="tradeDate" value="tradeDate"/>
+  <out name="withoutResult" value="withoutResult"/>
+  <out name="name" value="names"/>
+  <out name="price" value="prices"/>
+  <out name="curvePrice" value="curvePrices"/>
+  <out name="spreadBp" value="spreads"/>
+</script>

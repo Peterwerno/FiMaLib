@@ -29,7 +29,9 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * Command line of the import, see README.md.
@@ -39,8 +41,17 @@ public final class Main {
     private static final String FINANZAGENTUR =
             "https://www.deutsche-finanzagentur.de/fileadmin/user_upload/Institutionelle-investoren/";
 
-    /** A command with the file it imports if none is given. */
-    private record Command(Source source, String address) {
+    /**
+     * A command with the files it imports if none is given.
+     *
+     * @param addresses the addresses for the first day to import
+     * @param daily true if the addresses depend on the day
+     */
+    private record Command(Source source, Function<LocalDate, List<String>> addresses, boolean daily) {
+
+        Command(Source source, String address) {
+            this(source, from -> List.of(address), false);
+        }
     }
 
     private static final Map<String, Command> COMMANDS = Map.of(
@@ -51,7 +62,10 @@ public final class Main {
             new Command(new BundAuctions(), FINANZAGENTUR + "auktionen/emissionsergebnisse_aktuell_dt.xlsx"),
             "bund-auctions-history",
             new Command(new BundAuctions(), FINANZAGENTUR + "auktionen/emissionshistorie_dt.xlsx"),
-            "bund-prices", new Command(new BundPrices(), FINANZAGENTUR + "bundesbank/Rendite.pdf"));
+            "bund-prices", new Command(new BundPrices(), FINANZAGENTUR + "bundesbank/Rendite.pdf"),
+            "bund-curve", new Command(new BundCurve(), BundCurve::addresses, true),
+            "ecb-curves", new Command(new EcbCurves(), EcbCurves::addresses, true),
+            "us-curve", new Command(new TreasuryCurve(), TreasuryCurve::addresses, true));
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(30)).build();
@@ -63,13 +77,16 @@ public final class Main {
         boolean treasury = args.length > 0 && args[0].equals("us-auctions");
         if (args.length < 1 || args.length > 2 || !treasury && !COMMANDS.containsKey(args[0])) {
             System.err.println("""
-                    Usage: Main <command> [file or address]
+                    Usage: Main <command> [file, address or date]
                       bunds                  outstanding German government securities
                       bunds-history          the same for each year since 1995
                       bund-auctions          German auctions of the current year
                       bund-auctions-history  German auctions since 1999
                       bund-prices            daily prices of the Bundesbank
                       us-auctions [date]     US auctions from a date on, default: the last 60 days
+                      bund-curve [date]      German zero curve of the Bundesbank, dates as above
+                      ecb-curves [date]      euro area zero curves of the ECB
+                      us-curve [date]        US Treasury par curve, always whole years
                     Environment: FIMALIB_DB_URL, FIMALIB_DB_USER, FIMALIB_DB_PASSWORD, FIMALIB_ARCHIVE (optional)""");
             System.exit(2);
         }
@@ -82,10 +99,18 @@ public final class Main {
                 importTreasury(imports, from);
             } else {
                 Command command = COMMANDS.get(args[0]);
-                String origin = args.length > 1 ? args[1] : command.address();
-                System.out.println(origin + ": " + imports.run(command.source(), origin, read(origin)));
+                for (String origin : origins(command, args.length > 1 ? args[1] : null)) {
+                    System.out.println(origin + ": " + imports.run(command.source(), origin, read(origin)));
+                }
             }
         }
+    }
+
+    private static List<String> origins(Command command, String argument) {
+        if (argument != null && !(command.daily() && argument.matches("\\d{4}-\\d{2}-\\d{2}"))) {
+            return List.of(argument);
+        }
+        return command.addresses().apply(argument == null ? LocalDate.now().minusDays(60) : LocalDate.parse(argument));
     }
 
     private static void importTreasury(Import imports, LocalDate from)
