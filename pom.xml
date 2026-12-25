@@ -25,6 +25,7 @@
         <module>fimalib-instrument</module>
         <module>fimalib-script</module>
         <module>fimalib-simulation</module>
+        <module>fimalib-db</module>
     </modules>
 
     <properties>
