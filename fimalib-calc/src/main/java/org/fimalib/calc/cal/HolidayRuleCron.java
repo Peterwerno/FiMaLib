@@ -460,13 +460,7 @@ public class HolidayRuleCron extends HolidayRule {
      */
     @Override
     public boolean isHoliday(LocalDate date, CalendarBase calendar) {
-        // Check for generic start- and end-date
-        if(this.startDate != null) {
-            if(this.startDate.isAfter(date)) return false;
-        }
-        if(this.endDate != null) {
-            if(this.endDate.isBefore(date)) return false;
-        }
+        if(!isInForce(date)) return false;
         
         boolean match = false;
         if(cronDays != null) {

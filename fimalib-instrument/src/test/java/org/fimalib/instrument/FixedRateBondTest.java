@@ -179,4 +179,43 @@ public class FixedRateBondTest {
         assertThrows(IllegalArgumentException.class, () -> new FixedRateBond(EUR, date("2020-02-15"), date("2030-02-15"), 0.03, 5, new DAct_Act_ICMA()));
         assertThrows(IllegalArgumentException.class, () -> new FixedRateBond(EUR, date("2030-02-15"), date("2030-02-15"), 0.03, 1, new DAct_Act_ICMA()));
     }
+
+    /**
+     * Schatz 3% December 2028 with a first coupon from October 8th 2026 to
+     * December 13th 2027. Price and yield of the Bundesbank for December 23rd
+     * 2026, which is settled on the 28th.
+     */
+    @Test
+    public void testLongFirstCoupon() throws Exception {
+        LocalDate settlement = date("2026-12-28");
+        FixedRateBond bond = new FixedRateBond(EUR, date("2026-10-08"), date("2027-12-13"), date("2028-12-13"), 0.03, 1, new DAct_Act_ICMA(), false);
+
+        assertEquals(100.536, 99.870 + bond.getAccruedInterest(settlement), 0.0005);
+        assertEquals(0.0306, bond.getYield(settlement, 99.870), 0.00005);
+
+        List<CashFlow> cashFlows = bond.getCashFlows(settlement);
+        assertEquals(2, cashFlows.size());
+        assertEquals(3.0 + 3.0 * 66 / 365, cashFlows.get(0).getCashFlow(), 1e-12);
+        assertEquals(103.0, cashFlows.get(1).getCashFlow(), 1e-12);
+        assertEquals(0.0, bond.getAccruedInterest(date("2027-12-13")), 0.0);
+
+        assertThrows(IllegalArgumentException.class, () -> new FixedRateBond(EUR, date("2026-10-08"), date("2027-12-14"), date("2028-12-13"), 0.03, 1, new DAct_Act_ICMA(), false));
+    }
+
+    @Test
+    public void testSimpleInterestInLastPeriod() throws Exception {
+        FixedRateBond bond = new FixedRateBond(USD, date("2020-02-15"), date("2030-02-15"), 0.04, 2, new DAct_Act_ICMA());
+
+        // 102 is paid in 92 of 184 days
+        LocalDate last = date("2029-11-15");
+        assertEquals(102.0 / (1.0 + 0.05 / 2 * 92 / 184) - 1.0, bond.getCleanPrice(last, 0.05, YieldMethod.SIMPLE_LAST_PERIOD), 1e-12);
+        assertEquals(0.05, bond.getYield(last, bond.getCleanPrice(last, 0.05, YieldMethod.SIMPLE_LAST_PERIOD), YieldMethod.SIMPLE_LAST_PERIOD), 1e-12);
+        assertTrue(bond.getYield(last, 99.0) > bond.getYield(last, 99.0, YieldMethod.SIMPLE_LAST_PERIOD));
+
+        // No difference before
+        LocalDate earlier = date("2029-05-15");
+        assertEquals(bond.getYield(earlier, 99.0), bond.getYield(earlier, 99.0, YieldMethod.SIMPLE_LAST_PERIOD), 0.0);
+
+        assertThrows(BondException.class, () -> bond.getYield(last, 99.0, YieldMethod.MONEY_MARKET));
+    }
 }

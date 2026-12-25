@@ -34,12 +34,13 @@ import org.fimalib.calc.cal.daycount.DaycountException;
  * - Prices, accrued interest and cash flows are per 100 units of nominal value.
  *   Rates and yields are decimal numbers, i.e. 0.05 for 5%.
  * - Coupon dates are calculated backwards from the maturity date. If the
- *   interest start date is not a coupon date, the first coupon is short.
+ *   interest start date is not a coupon date, the first coupon is short,
+ *   unless a later first payment is given.
  * - Coupon dates are not moved on weekends and holidays, as is usual for the
  *   calculation of yields.
- * - The yield is the ICMA yield, compounded with the coupon frequency. This
- *   also applies in the last coupon period, where some markets (e.g. the USA)
- *   use simple interest instead.
+ * - Without a yield method, the yield is the ICMA yield, compounded with the
+ *   coupon frequency also in the last coupon period. YieldMethod has the
+ *   alternative for markets that use simple interest there (e.g. the USA).
  * - On a coupon date, the coupon belongs to the seller and the accrued interest
  *   is zero. There is no ex-dividend period.
  * 
@@ -52,6 +53,7 @@ public class FixedRateBond extends Bond {
 
     private final Currency currency;
     private final LocalDate interestStart;
+    private final LocalDate firstPayment;
     private final LocalDate maturity;
     private final double couponRate;
     private final int frequency;
@@ -89,6 +91,25 @@ public class FixedRateBond extends Bond {
      * the month if the maturity date is the last day of a month
      */
     public FixedRateBond(Currency currency, LocalDate interestStart, LocalDate maturity, double couponRate, int frequency, DaycountConvention daycountConvention, boolean endOfMonth) {
+        this(currency, interestStart, null, maturity, couponRate, frequency, daycountConvention, endOfMonth);
+    }
+
+    /**
+     * Creates a new bond whose first coupon can be long, i.e. cover more than
+     * one coupon period. This is common for German government bonds.
+     * 
+     * @param currency (Currency) the currency
+     * @param interestStart (LocalDate) the date from which interest accrues
+     * @param firstPayment (LocalDate) the date of the first coupon, null for
+     * the first regular coupon date after the interest start
+     * @param maturity (LocalDate) the maturity date
+     * @param couponRate (double) the coupon per year, e.g. 0.05 for 5%
+     * @param frequency (int) the number of coupons per year (1, 2, 3, 4, 6, 12)
+     * @param daycountConvention (DaycountConvention) the daycount convention
+     * @param endOfMonth (boolean) whether all coupons are paid at the end of
+     * the month if the maturity date is the last day of a month
+     */
+    public FixedRateBond(Currency currency, LocalDate interestStart, LocalDate firstPayment, LocalDate maturity, double couponRate, int frequency, DaycountConvention daycountConvention, boolean endOfMonth) {
         if(!interestStart.isBefore(maturity)) throw new IllegalArgumentException("Interest start must be before maturity");
         if((frequency < 1) || (12 % frequency != 0)) throw new IllegalArgumentException("Unsupported coupon frequency: " + frequency);
         if(!(couponRate >= 0.0) || Double.isInfinite(couponRate)) throw new IllegalArgumentException("Invalid coupon rate: " + couponRate);
@@ -101,6 +122,8 @@ public class FixedRateBond extends Bond {
         this.daycountConvention = daycountConvention;
         this.endOfMonth = endOfMonth && (maturity.getDayOfMonth() == maturity.lengthOfMonth());
         this.schedule = createSchedule();
+        this.firstPayment = firstPayment == null ? this.schedule.get(1) : firstPayment;
+        if(this.schedule.indexOf(this.firstPayment) < 1) throw new IllegalArgumentException("First payment is not a coupon date: " + firstPayment);
     }
 
     private List<LocalDate> createSchedule() {
@@ -124,6 +147,10 @@ public class FixedRateBond extends Bond {
 
     public LocalDate getInterestStart() {
         return interestStart;
+    }
+
+    public LocalDate getFirstPayment() {
+        return firstPayment;
     }
 
     public LocalDate getMaturity() {
@@ -161,11 +188,25 @@ public class FixedRateBond extends Bond {
     @Override
     public double getAccruedInterest(LocalDate settlementDate) throws DaycountException, BondException {
         int next = getNextCouponIndex(settlementDate);
-        LocalDate periodStart = this.schedule.get(next - 1);
+        double accrued = getAccruedInPeriod(next, settlementDate);
+
+        // Nothing has been paid yet in the earlier periods of a long first coupon
+        if(this.schedule.get(next).isAfter(this.firstPayment)) return accrued;
+        for(int i=1; i<next; i++) accrued += getAccruedInPeriod(i, this.schedule.get(i));
+
+        return accrued;
+    }
+
+    /**
+     * Returns the interest from the start of a coupon period, or from the
+     * interest start if this is later, until a date in this period.
+     */
+    private double getAccruedInPeriod(int index, LocalDate date) throws DaycountException {
+        LocalDate periodStart = this.schedule.get(index - 1);
         LocalDate accrualStart = periodStart.isBefore(this.interestStart) ? this.interestStart : periodStart;
 
         return REDEMPTION * this.couponRate * this.daycountConvention.getAccrualFraction(
-                accrualStart, settlementDate, periodStart, this.schedule.get(next), this.frequency);
+                accrualStart, date, periodStart, this.schedule.get(index), this.frequency);
     }
 
     /**
@@ -178,7 +219,27 @@ public class FixedRateBond extends Bond {
      * @throws BondException if the settlement date or the yield is invalid
      */
     public double getDirtyPrice(LocalDate settlementDate, double yield) throws DaycountException, BondException {
-        return new Valuation(settlementDate).calculate(yield)[0];
+        return getDirtyPrice(settlementDate, yield, YieldMethod.COMPOUNDED);
+    }
+
+    /**
+     * Returns the price including accrued interest for a given yield.
+     * 
+     * @param settlementDate (LocalDate) the settlement date
+     * @param yield (double) the yield, e.g. 0.05 for 5%
+     * @param method (YieldMethod) COMPOUNDED or SIMPLE_LAST_PERIOD
+     * @return the dirty price per 100 nominal (double)
+     * @throws DaycountException if the days cannot be calculated
+     * @throws BondException if the settlement date, the yield or the method is
+     * invalid
+     */
+    public double getDirtyPrice(LocalDate settlementDate, double yield, YieldMethod method) throws DaycountException, BondException {
+        return new Valuation(settlementDate, method).calculate(yield)[0];
+    }
+
+    @Override
+    public double getCleanPrice(LocalDate settlementDate, double yield, YieldMethod method) throws DaycountException, BondException {
+        return getDirtyPrice(settlementDate, yield, method) - getAccruedInterest(settlementDate);
     }
 
     /**
@@ -204,7 +265,12 @@ public class FixedRateBond extends Bond {
      * @throws BondException if there is no yield for this price
      */
     public double getYield(LocalDate settlementDate, double cleanPrice) throws DaycountException, BondException {
-        return new Valuation(settlementDate).solveYield(cleanPrice + getAccruedInterest(settlementDate));
+        return getYield(settlementDate, cleanPrice, YieldMethod.COMPOUNDED);
+    }
+
+    @Override
+    public double getYield(LocalDate settlementDate, double cleanPrice, YieldMethod method) throws DaycountException, BondException {
+        return new Valuation(settlementDate, method).solveYield(cleanPrice + getAccruedInterest(settlementDate));
     }
 
     /**
@@ -218,7 +284,7 @@ public class FixedRateBond extends Bond {
      * @throws BondException if the settlement date or the yield is invalid
      */
     public double getModifiedDuration(LocalDate settlementDate, double yield) throws DaycountException, BondException {
-        double[] priceAndSlope = new Valuation(settlementDate).calculate(yield);
+        double[] priceAndSlope = new Valuation(settlementDate, YieldMethod.COMPOUNDED).calculate(yield);
         return -priceAndSlope[1] / priceAndSlope[0];
     }
 
@@ -237,15 +303,18 @@ public class FixedRateBond extends Bond {
     }
 
     private double getCoupon(int index) throws DaycountException {
-        LocalDate periodStart = this.schedule.get(index - 1);
-        LocalDate periodEnd = this.schedule.get(index);
+        LocalDate date = this.schedule.get(index);
+        if(date.isBefore(this.firstPayment)) return 0.0;
 
-        if(periodStart.isBefore(this.interestStart)) {
-            return REDEMPTION * this.couponRate * this.daycountConvention.getAccrualFraction(
-                    this.interestStart, periodEnd, periodStart, periodEnd, this.frequency);
+        double regular = REDEMPTION * this.couponRate / this.frequency;
+        if(date.isAfter(this.firstPayment)) return regular;
+
+        double coupon = 0.0;
+        for(int i=1; i<=index; i++) {
+            coupon += this.schedule.get(i - 1).isBefore(this.interestStart) ? getAccruedInPeriod(i, this.schedule.get(i)) : regular;
         }
 
-        return REDEMPTION * this.couponRate / this.frequency;
+        return coupon;
     }
 
     private int getNextCouponIndex(LocalDate settlementDate) throws BondException {
@@ -264,8 +333,13 @@ public class FixedRateBond extends Bond {
     private class Valuation {
         private final double[] amounts;
         private final double[] periods;
+        private final boolean simple;
 
-        Valuation(LocalDate settlementDate) throws DaycountException, BondException {
+        Valuation(LocalDate settlementDate, YieldMethod method) throws DaycountException, BondException {
+            if((method != YieldMethod.COMPOUNDED) && (method != YieldMethod.SIMPLE_LAST_PERIOD)) {
+                throw new BondException("Yield method " + method + " does not apply to bonds with coupons");
+            }
+
             int next = getNextCouponIndex(settlementDate);
             LocalDate periodStart = schedule.get(next - 1);
             LocalDate periodEnd = schedule.get(next);
@@ -282,6 +356,7 @@ public class FixedRateBond extends Bond {
             }
 
             this.amounts[count - 1] += REDEMPTION;
+            this.simple = (method == YieldMethod.SIMPLE_LAST_PERIOD) && (count == 1);
         }
 
         /**
@@ -290,6 +365,11 @@ public class FixedRateBond extends Bond {
         double[] calculate(double yield) throws BondException {
             double growth = 1.0 + yield / frequency;
             if(!(growth > 0.0)) throw new BondException("Invalid yield: " + yield);
+
+            if(this.simple) {
+                double factor = 1.0 + yield / frequency * this.periods[0];
+                return new double[] {this.amounts[0] / factor, -this.amounts[0] * this.periods[0] / (frequency * factor * factor)};
+            }
 
             double price = 0.0;
             double slope = 0.0;

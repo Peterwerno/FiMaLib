@@ -54,6 +54,7 @@ class Bond {
     LocalDate callDate;
     Integer callNoticeDays;
     BigDecimal denomination;
-    int settlementDays;
+    /** Code of the market convention in tblConventions, e.g. DE_GOVT. */
+    String convention;
     String useOfProceeds;
 }

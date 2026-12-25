@@ -145,9 +145,9 @@ class TreasuryAuctions implements Source {
             bond.issueDate = auction.optionalDate("original_issue_date");
         }
         bond.denomination = auction.number("min_to_issue");
-        bond.settlementDays = 1;
         bond.useOfProceeds = "none";
         String type = auction.required("security_type");
+        bond.convention = type.equals("Bill") ? "US_BILL" : "US_GOVT";
         if (type.equals("Bill")) {
             bond.kind = Bond.Kind.ZERO;
             bond.interestStart = bond.issueDate != null ? bond.issueDate : auction.date("issue_date");

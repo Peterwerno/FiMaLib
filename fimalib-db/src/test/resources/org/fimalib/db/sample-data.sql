@@ -196,3 +196,27 @@ INSERT INTO fimalib_static.tblSeriesSelectionRules (pkfkSelectionID,pkRank,fkDat
     (2,1,4,1,3);
 INSERT INTO fimalib_static.tblSeriesSelectionRules (pkfkSelectionID,pkRank,fkDataSourceID,fldMinQuality) VALUES
     (2,2,1,3);
+-- Bonds as the import wrote them with schema 1.0.0, with fixed settlement days
+INSERT INTO fimalib_static.tblDataSources (pkDataSourceID,fldSourceName,fldSourceKind,fldActive) VALUES
+    (7,'Bundesrepublik Deutschland - Finanzagentur GmbH','public',1),
+    (8,'U.S. Treasury Fiscal Data','public',1);
+INSERT INTO fimalib_static.tblInstruments (pkInstrumentID,fkInstrumentTypeID,fldDescription,fldOrigin,fldStatus) VALUES
+    (60,21,'Bund 2.5% 2035-02-15','local','active'),
+    (61,21,'Bubill 2027-03-17','local','active'),
+    (62,21,'US Treasury Note 4% 2030-02-15','local','active'),
+    (63,21,'Von Hand erfasst, T+5','local','active');
+INSERT INTO fimalib_static.tblBonds (pkfkInstrumentID,pkfkDataSourceID,fkIssuerID,fkCurrencyID,fldMaturityDate,fldQuotation,fldSettlementDays) VALUES
+    (60,7,10,2,'2035-02-15','cleanPercent',2),
+    (61,7,10,2,'2027-03-17','cleanPercent',2),
+    (62,8,10,2,'2030-02-15','cleanPercent',1),
+    (63,7,10,2,'2030-02-15','cleanPercent',5);
+INSERT INTO fimalib_static.tblLegs (pkfkInstrumentID,pkfkDataSourceID,pkLegNumber,fldDirection,fkCurrencyID,fldNotional,fldInterestStart,fldEndDate,fldFrequency,fldDaycount,fldBusinessDayRule,fldAdjustInterest,fldEndOfMonth) VALUES
+    (60,7,1,1,2,100,'2025-01-10','2035-02-15',1,'ACT_ACT_ICMA','following',0,0),
+    (61,7,1,1,2,100,'2026-03-18','2027-03-17',0,'ACT_360','following',0,0),
+    (62,8,1,1,2,100,'2020-02-15','2030-02-15',2,'ACT_ACT_ICMA','following',0,0),
+    (63,7,1,1,2,100,'2020-02-15','2030-02-15',1,'ACT_ACT_ICMA','following',0,0);
+INSERT INTO fimalib_static.tblLegPeriods (pkfkInstrumentID,pkfkDataSourceID,pkfkLegNumber,pkStartDate,fldRateKind,fldRate) VALUES
+    (60,7,1,'2025-01-10','fixed',0.025),
+    (61,7,1,'2026-03-18','zero',NULL),
+    (62,8,1,'2020-02-15','fixed',0.04),
+    (63,7,1,'2020-02-15','fixed',0.01);

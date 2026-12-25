@@ -12,13 +12,13 @@
 
     <artifactId>fimalib-db</artifactId>
     <name>FiMaLib DB</name>
-    <description>Database schema for MariaDB</description>
+    <description>Database schema for MariaDB and access to it</description>
 
     <dependencies>
         <dependency>
             <groupId>org.fimalib</groupId>
-            <artifactId>fimalib-calc</artifactId>
-            <scope>test</scope>
+            <artifactId>fimalib-instrument</artifactId>
+            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>org.mariadb.jdbc</groupId>
