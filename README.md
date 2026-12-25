@@ -49,6 +49,16 @@ double price = bond.getCleanPrice(settlement, curve, 0.0);
 double spread = bond.getZSpread(settlement, curve, 97.50);
 ```
 
+Par yields and swap rates cannot be used for discounting directly. A `ZeroCurveBootstrapper` derives the zero curve from them:
+
+```java
+ZeroCurve curve = new ZeroCurveBootstrapper(tradeDate,
+        new CubicSplinesInterpolator(new DAct_365(), LinearCurveInterpolatorExtrapolator.EXTRAPOLATE_CONSTANT),
+        new DAct_365(), Compounding.CONTINUOUS)
+        .addParRates(parRates, 2, new DAct_Act_ICMA())
+        .build();
+```
+
 Rates and yields are decimal numbers (0.022 = 2.2%), prices are per 100 nominal.
 
 Market conventions choose the settlement date and the yield formula from the trade date, see [fimalib-db](fimalib-db/README.md#market-conventions).
@@ -58,6 +68,7 @@ Market conventions choose the settlement date and the yield formula from the tra
 - Dates are `java.time.LocalDate`. Months count from 1 to 12, weekdays from 1 (Monday) to 7 (Sunday).
 - Yields are ICMA yields, compounded with the coupon frequency, unless a `YieldMethod` or a market convention is given.
 - Z-spreads are added to the zero rates, in the compounding of the curve.
+- A bootstrapped curve has a zero rate for the maturity of each par rate, and a bond with the par rate as its coupon is worth 100. Between the maturities the zero rates are interpolated. Where many maturities are missing, e.g. between 10 and 20 years, the result depends on the interpolation. In a test with a smooth curve and the maturities of the US Treasury, the zero rates were off by up to 5.5 basis points with linear interpolation and 0.6 with cubic splines.
 
 ## Known issues
 
