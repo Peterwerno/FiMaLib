@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import org.fimalib.script.BuildingBlock;
 import org.fimalib.script.Expression;
 import org.fimalib.script.Frame;
 import org.fimalib.script.ScriptCompiler;
@@ -50,6 +51,14 @@ final class MarketDataCompiler {
         void execute(Frame frame, MarketData data);
     }
 
+    private interface Calculation {
+        BondData.Valuation value(Frame frame, MarketData data, BondData bond);
+    }
+
+    private interface CurveCalculation {
+        double value(Frame frame, MarketData data, CurveData curve);
+    }
+
     private final Function<ScriptRun, MarketData> session;
 
     /**
@@ -62,14 +71,19 @@ final class MarketDataCompiler {
     Statement compile(ScriptElement element, ScriptCompiler compiler) {
         Expression tradeDate = compiler.formula(element, "tradeDate", Type.DATE);
         Expression knownAt = compiler.formula(element, "knownAt", Type.STRING);
-        Statement[] body = compiler.withStatements(Map.of(
-                "instrument", this::instrument,
-                "bonds", this::bonds,
-                "bond", this::bond,
-                "quote", this::quote,
-                "quotes", this::quotes,
-                "bondYield", (child, c) -> this.valuation(child, c, true),
-                "bondPrice", (child, c) -> this.valuation(child, c, false)),
+        Statement[] body = compiler.withStatements(Map.ofEntries(
+                entry("instrument", this::instrument),
+                entry("bonds", this::bonds),
+                entry("bond", this::bond),
+                entry("quote", this::quote),
+                entry("quotes", this::quotes),
+                entry("bondYield", (child, c) -> this.valuation(child, c, "price")),
+                entry("bondPrice", (child, c) -> this.valuation(child, c, "yield")),
+                entry("bondSpread", this::bondSpread),
+                entry("curve", this::curve),
+                entry("zeroRate", this::zeroRate),
+                entry("parRate", this::parRate),
+                entry("discountFactor", this::discountFactor)),
                 () -> compiler.compileAll(element.getChildren()));
 
         return new Statement(element, tradeDate) {
@@ -87,6 +101,10 @@ final class MarketDataCompiler {
                 }
             }
         };
+    }
+
+    private static Map.Entry<String, BuildingBlock.StatementCompiler> entry(String name, BuildingBlock.StatementCompiler compiler) {
+        return Map.entry(name, compiler);
     }
 
     private static LocalDateTime parseTime(String text) {
@@ -201,11 +219,42 @@ final class MarketDataCompiler {
     }
 
     /**
-     * @param toYield true for the yield of a price, false for the price of a yield
+     * Compiles bondYield and bondPrice.
+     * 
+     * @param input price for the yield of a price, yield for the price of a yield
+     * or of a curve
      */
-    private Statement valuation(ScriptElement element, ScriptCompiler compiler, boolean toYield) {
+    private Statement valuation(ScriptElement element, ScriptCompiler compiler, String input) {
+        boolean toYield = input.equals("price");
+        Expression given = compiler.formula(element, input, Type.DOUBLE);
+        if (toYield) {
+            return this.valuation(element, compiler, (frame, data, bond) -> bond.value(data.getTradeDate(), given.number(frame), true));
+        }
+
+        Expression spread = compiler.formula(element, "spread", Type.DOUBLE);
+        if ((given == null) == (element.getAttribute("curve") == null)) throw element.error("Either yield or curve is needed");
+        Function<Frame, CurveFilter> curve = this.curveFilter(element, compiler, "curve", "curveSource", "curveQuality", "curveMaxAge");
+        if (given != null) {
+            for (String name : List.of("spread", "curveSource", "curveQuality", "curveMaxAge")) {
+                if (element.getAttribute(name) != null) throw element.error(name + " needs a curve");
+            }
+            return this.valuation(element, compiler, (frame, data, bond) -> bond.value(data.getTradeDate(), given.number(frame), false));
+        }
+
+        return this.valuation(element, compiler, (frame, data, bond) -> bond.value(data.getTradeDate(),
+                data.readCurve(curve.apply(frame)), spread == null ? 0 : spread.number(frame), false));
+    }
+
+    private Statement bondSpread(ScriptElement element, ScriptCompiler compiler) {
+        Expression price = compiler.formula(element, "price", Type.DOUBLE);
+        Function<Frame, CurveFilter> curve = this.curveFilter(element, compiler, "curve", "curveSource", "curveQuality", "curveMaxAge");
+
+        return this.valuation(element, compiler, (frame, data, bond) -> bond.value(data.getTradeDate(),
+                data.readCurve(curve.apply(frame)), price.number(frame), true));
+    }
+
+    private Statement valuation(ScriptElement element, ScriptCompiler compiler, Calculation calculation) {
         Expression of = compiler.formula(element, "of", Type.INT);
-        Expression given = compiler.formula(element, toYield ? "price" : "yield", Type.DOUBLE);
         Expression source = compiler.formula(element, "source", Type.STRING);
         Variable into = compiler.target(element, "into", Type.DOUBLE);
         Variable settlement = compiler.target(element, "settlement", Type.DATE);
@@ -213,11 +262,74 @@ final class MarketDataCompiler {
 
         return this.command(element, (frame, data) -> {
             BondData bond = data.readBond((long) of.number(frame), string(source, frame));
-            BondData.Valuation result = bond.value(data.getTradeDate(), given.number(frame), toYield);
+            BondData.Valuation result = calculation.value(frame, data, bond);
             into.store(frame, result.value());
             store(settlement, frame, result.settlement());
             store(accrued, frame, result.accrued());
         });
+    }
+
+    private Statement curve(ScriptElement element, ScriptCompiler compiler) {
+        Function<Frame, CurveFilter> filter = this.curveFilter(element, compiler);
+        Variable name = compiler.target(element, "name", Type.STRING);
+        Variable currency = compiler.target(element, "currency", Type.STRING);
+        Variable kind = compiler.target(element, "kind", Type.STRING);
+        Variable compounding = compiler.target(element, "compounding", Type.STRING);
+        Variable date = compiler.target(element, "date", Type.DATE);
+
+        return this.command(element, (frame, data) -> {
+            CurveData curve = data.readCurve(filter.apply(frame));
+            store(name, frame, curve.name());
+            store(currency, frame, curve.currency());
+            store(kind, frame, curve.kind());
+            store(compounding, frame, curve.compounding());
+            store(date, frame, curve.date());
+        });
+    }
+
+    private Statement zeroRate(ScriptElement element, ScriptCompiler compiler) {
+        Expression term = compiler.formula(element, "term", Type.DOUBLE);
+        Expression compounding = compiler.formula(element, "compounding", Type.STRING);
+        return this.curveValue(element, compiler, (frame, data, curve) ->
+                curve.zeroRate(term.number(frame), string(compounding, frame)));
+    }
+
+    private Statement parRate(ScriptElement element, ScriptCompiler compiler) {
+        Expression term = compiler.formula(element, "term", Type.DOUBLE);
+        return this.curveValue(element, compiler, (frame, data, curve) -> curve.rate(CurveData.PAR, term.number(frame)));
+    }
+
+    private Statement discountFactor(ScriptElement element, ScriptCompiler compiler) {
+        Expression to = compiler.formula(element, "to", Type.DATE);
+        return this.curveValue(element, compiler, (frame, data, curve) ->
+                curve.discountFactor(data.getTradeDate(), date(to, frame)));
+    }
+
+    private Statement curveValue(ScriptElement element, ScriptCompiler compiler, CurveCalculation calculation) {
+        Function<Frame, CurveFilter> filter = this.curveFilter(element, compiler);
+        Variable into = compiler.target(element, "into", Type.DOUBLE);
+        Variable date = compiler.target(element, "date", Type.DATE);
+
+        return this.command(element, (frame, data) -> {
+            CurveData curve = data.readCurve(filter.apply(frame));
+            into.store(frame, calculation.value(frame, data, curve));
+            store(date, frame, curve.date());
+        });
+    }
+
+    private Function<Frame, CurveFilter> curveFilter(ScriptElement element, ScriptCompiler compiler) {
+        return this.curveFilter(element, compiler, "of", "source", "quality", "maxAge");
+    }
+
+    private Function<Frame, CurveFilter> curveFilter(ScriptElement element, ScriptCompiler compiler, String curveName,
+            String sourceName, String qualityName, String maxAgeName) {
+        Expression curve = compiler.formula(element, curveName, Type.INT);
+        Expression source = compiler.formula(element, sourceName, Type.STRING);
+        Expression quality = compiler.formula(element, qualityName, Type.STRING);
+        Expression maxAge = compiler.formula(element, maxAgeName, Type.INT);
+
+        return frame -> new CurveFilter((long) curve.number(frame), string(source, frame), string(quality, frame),
+                maxAge == null ? 0 : (long) maxAge.number(frame));
     }
 
     private Statement command(ScriptElement element, Command command) {

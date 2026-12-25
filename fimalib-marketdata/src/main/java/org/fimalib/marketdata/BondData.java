@@ -25,6 +25,8 @@ import org.fimalib.instrument.BondException;
 import org.fimalib.instrument.DiscountBill;
 import org.fimalib.instrument.FixedRateBond;
 import org.fimalib.instrument.MarketConvention;
+import org.fimalib.instrument.ZeroCurve;
+import org.fimalib.instrument.curve.CurveInterpolationException;
 import org.fimalib.script.ScriptException;
 
 /**
@@ -34,7 +36,7 @@ import org.fimalib.script.ScriptException;
  */
 record BondData(String name, Bond bond, MarketConvention convention) {
     /**
-     * @param value the yield or the clean price
+     * @param value the yield, the clean price or the spread
      */
     record Valuation(double value, LocalDate settlement, double accrued) {
     }
@@ -54,6 +56,27 @@ record BondData(String name, Bond bond, MarketConvention convention) {
 
     LocalDate maturity() {
         return this.bond instanceof FixedRateBond fixed ? fixed.getMaturity() : this.bill().getMaturity();
+    }
+
+    /**
+     * Calculates the clean price from a zero curve and a spread or the spread
+     * (z-spread) from a clean price.
+     */
+    Valuation value(LocalDate tradeDate, CurveData curve, double given, boolean toSpread) {
+        if (!this.currency().equals(curve.currency())) {
+            throw new ScriptException(this.name + " is in " + this.currency() + ", but " + curve.name() + " in " + curve.currency());
+        }
+
+        try {
+            LocalDate settlement = this.convention.getRule(tradeDate).getSettlementDate(tradeDate);
+            ZeroCurve zeroCurve = curve.toZeroCurve(tradeDate);
+            double value = toSpread ? this.bond.getZSpread(settlement, zeroCurve, given)
+                    : this.bond.getCleanPrice(settlement, zeroCurve, given);
+            return new Valuation(value, settlement, this.bond.getAccruedInterest(settlement));
+        }
+        catch (BondException | CurveInterpolationException | DaycountException ex) {
+            throw new ScriptException(this.name + ": " + ex.getMessage(), 0, ex);
+        }
     }
 
     private DiscountBill bill() {

@@ -217,11 +217,94 @@ class ImportTest {
         assertEquals(Map.of("unchanged", 4, "skipped", 1), imports.run(new TreasuryAuctions(), "us", file));
     }
 
-    /** Bundesbank prices, ISIN and CUSIP must not be accessible without a decision of an administrator. */
+    /** The file of the Bundesbank has a column for each parameter and one for its flags. */
     @Test
     @Order(7)
+    void bundesbankCurve() throws Exception {
+        String key = "BBSIS.D.I.ZST.%s.EUR.S1311.B.A604._Z.R.A.A._Z._Z.A";
+        StringBuilder heading = new StringBuilder("\uFEFF\"\"");
+        for (String code : List.of("B0", "B1", "B2", "B3", "T1", "T2")) {
+            heading.append(',').append(key.formatted(code)).append(',').append(key.formatted(code)).append("_FLAGS");
+        }
+        String day = "2026-12-23,4.08091,,-1.33646,,20.20653,,-21.66024,,1.64526,,1.80444,";
+        String file = String.join("\n", heading, "\"\",\"Title, with comma\",,,,,,,,,,,", "unit,,,,,,,,,,,,", day,
+                "2026-12-24,4.0,,-1.0,,.,No value available,-2.0,,1.0,,2.0,",
+                "2026-12-25,.,No value available,.,,.,,.,,.,,.,", "2026-12-28,4,,-1,,1,,-2,,1,,0,");
+        assertEquals(Map.of("converted", 1, "failed", 2, "skipped", 4), curves(new BundCurve(), file));
+        assertEquals("zero annual svensson EUR 2026-12-23 1 beta0=0.0408091 beta1=-0.0133646 beta2=0.2020653 "
+                + "beta3=-0.2166024 tau1=1.64526 tau2=1.80444", curve(ReferenceData.CURVE_BUND));
+
+        assertEquals(Map.of("unchanged", 1, "failed", 2, "skipped", 4), curves(new BundCurve(), file));
+        // A correction of one parameter is a new version of the whole curve
+        assertEquals(Map.of("converted", 1, "skipped", 1),
+                curves(new BundCurve(), heading + "\n" + day.replace("4.08091", "4.08092")));
+        assertEquals("zero annual svensson EUR 2026-12-23 2 beta0=0.0408092 beta1=-0.0133646 beta2=0.2020653 "
+                + "beta3=-0.2166024 tau1=1.64526 tau2=1.80444", curve(ReferenceData.CURVE_BUND));
+        assertThrows(IOException.class, () -> curves(new BundCurve(), file.replace("ZST.T2", "ZST.T3")));
+    }
+
+    /** The file of the ECB has a line for each parameter, and more digits than the database. */
+    @Test
+    @Order(8)
+    void ecbCurves() throws Exception {
+        StringBuilder file = new StringBuilder("KEY,FREQ,REF_AREA,CURRENCY,PROVIDER_FM,INSTRUMENT_FM,PROVIDER_FM_ID,"
+                + "DATA_TYPE_FM,TIME_PERIOD,OBS_VALUE\n");
+        for (String instrument : List.of("G_N_A", "G_N_C")) {
+            for (String type : List.of("BETA0", "BETA1", "BETA2", "BETA3", "TAU1", "TAU2")) {
+                file.append("YC.B,B,U2,EUR,4F,").append(instrument).append(",SV_C_YM,").append(type)
+                        .append(",2026-12-23,1.123456789012345\n");
+            }
+        }
+        String missing = file.toString().replaceFirst("YC.B,B,U2,EUR,4F,G_N_C.*\n", "");
+        assertEquals(Map.of("converted", 2, "skipped", 1), curves(new EcbCurves(), file.toString()));
+        assertEquals("zero continuous svensson EUR 2026-12-23 1 beta0=0.01123456789 beta1=0.01123456789 "
+                + "beta2=0.01123456789 beta3=0.01123456789 tau1=1.123456789012 tau2=1.123456789012",
+                curve(ReferenceData.CURVE_EURO_AAA));
+        assertEquals(Map.of("unchanged", 1, "failed", 1, "skipped", 1), curves(new EcbCurves(), missing));
+        assertThrows(IOException.class, () -> curves(new EcbCurves(), missing.replace("KEY,", "ID,")));
+    }
+
+    /** The terms differ between the years, and some have no value. */
+    @Test
+    @Order(9)
+    void treasuryCurve() throws Exception {
+        String file = "Date,\"1 Mo\",\"1.5 Month\",\"10 Yr\",\"30 Yr\"\n12/24/2026,4.35,4.44,5.04,\n12/25/2026,N/A,,,\n"
+                + "2026-12-26,1,1,1,1\n";
+        assertEquals(Map.of("converted", 1, "failed", 1, "skipped", 2), curves(new TreasuryCurve(), file));
+        assertEquals("par semiannual linear USD 2026-12-24 1 1M/0.083333333333=0.0435 1.5M/0.125=0.0444 10Y/10=0.0504",
+                curve(ReferenceData.CURVE_TREASURY));
+        assertEquals(Map.of("unchanged", 1, "failed", 1, "skipped", 2), curves(new TreasuryCurve(), file));
+        assertThrows(IOException.class, () -> curves(new TreasuryCurve(), file.replace("30 Yr", "30 Days")));
+    }
+
+    private static Map<String, Integer> curves(Source source, String file) throws Exception {
+        return imports.run(source, "curve", file.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Returns the definition and the latest state of a curve. */
+    private static String curve(String name) throws SQLException {
+        return text("""
+                SELECT concat_ws(' ', c.fldCurveKind, c.fldCompounding, c.fldInterpolation, u.fldISOCode, s.fldCurveDate,
+                    s.fldVersion,
+                    (SELECT group_concat(pkParameter, '=', trim(TRAILING '0' FROM fldValue) ORDER BY pkParameter
+                        SEPARATOR ' ') FROM fimalib_data.tblCurveParameters WHERE pkfkSnapshotID = s.pkSnapshotID),
+                    (SELECT group_concat(fldTenor, '/', trim(TRAILING '.' FROM trim(TRAILING '0' FROM pkTerm)), '=',
+                        trim(TRAILING '0' FROM fldValue) ORDER BY pkTerm SEPARATOR ' ')
+                        FROM fimalib_data.tblCurvePoints WHERE pkfkSnapshotID = s.pkSnapshotID AND pkPointKind = c.fldCurveKind))
+                FROM fimalib_static.tblInstruments i
+                JOIN fimalib_static.tblCurves c ON c.pkfkInstrumentID = i.pkInstrumentID
+                JOIN fimalib_static.tblCurrencies u ON u.pkfkInstrumentID = c.fkCurrencyID
+                JOIN fimalib_data.tblCurveSnapshots s ON s.fkCurveID = i.pkInstrumentID
+                WHERE i.fldDescription = ? ORDER BY s.fldCurveDate DESC, s.fldVersion DESC LIMIT 1""", name);
+    }
+
+    /** Bundesbank prices, ISIN and CUSIP must not be accessible without a decision of an administrator. */
+    @Test
+    @Order(10)
     void unclearSourcesAreNotAccessible() throws Exception {
-        assertEquals("Bundesrepublik Deutschland - Finanzagentur GmbH, U.S. Treasury Fiscal Data", text("""
+        assertEquals("Bundesrepublik Deutschland - Finanzagentur GmbH, Deutsche Bundesbank, statistics, "
+                + "European Central Bank, ECB Data Portal, U.S. Department of the Treasury, interest rate statistics, "
+                + "U.S. Treasury Fiscal Data", text("""
                 SELECT group_concat(s.fldSourceName ORDER BY s.fldSourceName SEPARATOR ', ')
                 FROM fimalib_static.tblDataSources s
                 JOIN fimalib_static.tblLicenceSources x ON x.pkfkDataSourceID = s.pkDataSourceID
@@ -231,13 +314,14 @@ class ImportTest {
     }
 
     @Test
-    @Order(8)
+    @Order(11)
     void everyValueLeadsBackToItsRawRecord() throws Exception {
         assertEquals(0L, database.number("""
                 SELECT (SELECT count(*) FROM fimalib_static.tblBonds WHERE fkRawRecordID IS NULL)
                     + (SELECT count(*) FROM fimalib_static.tblIssuances WHERE fkRawRecordID IS NULL)
                     + (SELECT count(*) FROM fimalib_data.tblSeriesValues v LEFT JOIN fimalib_raw.tblRawRecords r
-                        ON r.pkRawRecordID = v.fkRawRecordID WHERE r.pkRawRecordID IS NULL)"""));
+                        ON r.pkRawRecordID = v.fkRawRecordID WHERE r.pkRawRecordID IS NULL)
+                    + (SELECT count(*) FROM fimalib_data.tblCurveSnapshots WHERE fkRawRecordID IS NULL)"""));
         assertEquals("DE_BILL, DE_GOVT, US_BILL, US_GOVT", text("""
                 SELECT group_concat(DISTINCT c.fldConventionCode ORDER BY c.fldConventionCode SEPARATOR ', ')
                 FROM fimalib_static.tblBonds b
@@ -245,7 +329,8 @@ class ImportTest {
         assertEquals(0L, database.number("SELECT count(*) FROM fimalib_static.tblBonds "
                 + "WHERE fkConventionID IS NULL OR fldSettlementDays IS NOT NULL"));
         new ReferenceData(database); // a second start creates nothing
-        assertEquals(5, count("fimalib_static.tblDataSources"));
+        assertEquals(8, count("fimalib_static.tblDataSources"));
+        assertEquals(4, count("fimalib_static.tblCurves"));
         assertEquals(1, count("fimalib_user.tblUsers"));
     }
 

@@ -61,6 +61,9 @@ public class MarketDataCompileTest {
         "<marketdata tradeDate='d'><quote of='1.5' into='x'/></marketdata> ~ Attribute of must be int",
         "<marketdata tradeDate='d'><quote of='1' source='s' selection='s' into='x'/></marketdata> ~ A selection already contains",
         "<marketdata tradeDate='d'><instrument into='x'/></marketdata> ~ Either code or name",
+        "<marketdata tradeDate='d'><bondPrice of='1' into='x'/></marketdata> ~ Either yield or curve",
+        "<marketdata tradeDate='d'><bondPrice of='1' yield='1' curve='1' into='x'/></marketdata> ~ Either yield or curve",
+        "<marketdata tradeDate='d'><bondPrice of='1' yield='1' spread='1' into='x'/></marketdata> ~ spread needs a curve",
         "<marketdata/> ~ tradeDate",
         "<procedure name='p'><quote of='1' into='x'/></procedure> ~ <quote> is not allowed here"})
     public void testInvalidScripts(String body, String message) {

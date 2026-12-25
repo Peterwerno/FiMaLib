@@ -19,10 +19,13 @@
 package org.fimalib.imports;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.ResolverStyle;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Converts the texts of the sources into numbers and dates.
@@ -76,6 +79,31 @@ final class Values {
         } catch (DateTimeException e) {
             throw new ConversionException("Not a date: " + text);
         }
+    }
+
+    /** Splits a line of a CSV file. Quotes are removed. */
+    static List<String> csv(String line) {
+        List<String> cells = new ArrayList<>();
+        StringBuilder cell = new StringBuilder();
+        boolean quoted = false;
+        for (char c : line.toCharArray()) {
+            if (c == '"') {
+                quoted = !quoted;
+            } else if (c == ',' && !quoted) {
+                cells.add(cell.toString());
+                cell.setLength(0);
+            } else {
+                cell.append(c);
+            }
+        }
+        cells.add(cell.toString());
+        return cells;
+    }
+
+    /** Returns the lines of a text file in UTF-8 without empty lines and byte order mark. */
+    static List<String> lines(byte[] file) {
+        String text = new String(file, StandardCharsets.UTF_8);
+        return (text.startsWith("\uFEFF") ? text.substring(1) : text).lines().filter(line -> !line.isBlank()).toList();
     }
 
     /** Converts 5 % to 0.05. */

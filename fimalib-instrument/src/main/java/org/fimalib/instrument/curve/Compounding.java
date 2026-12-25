@@ -31,6 +31,11 @@ public enum Compounding {
             // Whole years would otherwise give a number for rates below -100%
             return rate > -1.0 ? Math.pow(1.0 + rate, -time) : Double.NaN;
         }
+
+        @Override
+        public double getRate(double discountFactor, double time) {
+            return Math.pow(discountFactor, -1.0 / time) - 1.0;
+        }
     },
 
     /** Discount factor e ^ (-rate * time) */
@@ -38,6 +43,11 @@ public enum Compounding {
         @Override
         public double getDiscountFactor(double rate, double time) {
             return Math.exp(-rate * time);
+        }
+
+        @Override
+        public double getRate(double discountFactor, double time) {
+            return -Math.log(discountFactor) / time;
         }
     };
 
@@ -49,4 +59,13 @@ public enum Compounding {
      * @return the discount factor (double), NaN if the rate is not possible
      */
     public abstract double getDiscountFactor(double rate, double time);
+
+    /**
+     * Returns the zero rate for a discount factor.
+     * 
+     * @param discountFactor (double) the discount factor
+     * @param time (double) the time in years, greater than 0
+     * @return the zero rate per year (double), e.g. 0.05 for 5%
+     */
+    public abstract double getRate(double discountFactor, double time);
 }

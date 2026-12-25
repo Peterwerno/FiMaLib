@@ -47,12 +47,24 @@ record SeriesFilter(String source, String priceType, String closing, String qual
         if (frequency == null) frequency = "daily";
         // A price with accrued interest must not be mistaken for a clean price
         if (quotation == null && measure.equals("close")) quotation = "cleanPercent";
+        checkQuality(quality);
+    }
+
+    int minQuality() {
+        return minQuality(this.quality);
+    }
+
+    static int minQuality(String quality) {
+        return "gold".equals(quality) ? GOLD : SILVER;
+    }
+
+    static void checkQuality(String quality) {
         if (quality != null && !quality.equals("silver") && !quality.equals("gold")) {
             throw new ScriptException("Quality must be silver or gold, but is " + quality);
         }
     }
 
-    int minQuality() {
-        return "gold".equals(this.quality) ? GOLD : SILVER;
+    static void checkMaxAge(long maxAge) {
+        if (maxAge < 0 || maxAge > 36_500) throw new ScriptException("maxAge must be between 0 and 36500 days");
     }
 }

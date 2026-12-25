@@ -182,7 +182,13 @@ public class BondReader {
         return known;
     }
 
-    private DaycountConvention readDaycount(String code) throws SQLException {
+    /**
+     * Returns a daycount convention.
+     *
+     * @param code the code in tblCodeValues, e.g. ACT_365
+     * @throws SQLException if the convention is unknown or the database cannot be read
+     */
+    public DaycountConvention readDaycount(String code) throws SQLException {
         DaycountConvention daycount = daycounts.get(code);
         if (daycount == null) {
             try (PreparedStatement statement = prepare("SELECT min(fldClassName) FROM fimalib_static.tblCodeValues "
