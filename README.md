@@ -8,9 +8,10 @@ Financial Mathematics Library – the open source financial maths library and ma
 | --- | --- |
 | `fimalib-calc` | Numbers, matrices, formula parser, calendars and holiday rules, daycount conventions |
 | `fimalib-instrument` | Yield curves (linear, cubic splines) and valuation of fixed rate bonds |
+| `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB |
 | `FiMaLibDB` | Old database layer (NetBeans project), not part of the Maven build, to be replaced |
 
-The calculation modules must not depend on a database. Data access will be a separate module on top of them.
+The calculation modules must not depend on a database. Data access will be a separate module on top of them and of `fimalib-db`.
 
 ## Build
 
