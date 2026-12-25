@@ -59,11 +59,11 @@ record CurveData(long sourceId, String name, String currency, String kind, Strin
     static final String ZERO = "zero";
     static final String PAR = "par";
 
-    CurveData(String name, String currency, String kind, String compounding, DaycountConvention daycount,
-            String interpolation, String extrapolation, LocalDate date, Map<String, Double> parameters,
-            NavigableMap<Double, Double> points) {
-        this(name, currency, kind, compounding, daycount, interpolation, extrapolation, date, parameters, points,
-                new HashMap<>());
+    CurveData(long sourceId, String name, String currency, String kind, String compounding,
+            DaycountConvention daycount, String interpolation, String extrapolation, LocalDate date,
+            Map<String, Double> parameters, NavigableMap<Double, Double> points) {
+        this(sourceId, name, currency, kind, compounding, daycount, interpolation, extrapolation, date, parameters,
+                points, new HashMap<>());
     }
 
     /** Returns the par rate for a term as it was published. */

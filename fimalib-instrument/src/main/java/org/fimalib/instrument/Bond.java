@@ -120,6 +120,42 @@ public abstract class Bond extends Instrument {
     }
 
     /**
+     * Returns the yield of an auction result. The formula follows from the rule
+     * that is in force on the auction date and can differ from the formula for
+     * trades.
+     * 
+     * @param auctionDate (LocalDate) the auction date
+     * @param settlementDate (LocalDate) the date of payment, which the issuer
+     * announces for each auction
+     * @param cleanPrice (double) the clean price per 100 nominal
+     * @param convention (MarketConvention) the convention of the market
+     * @return the yield (double), e.g. 0.05 for 5%
+     * @throws DaycountException if the days cannot be calculated
+     * @throws BondException if there is no yield for this price or no rule for
+     * this date
+     */
+    public double getYieldOfAuction(LocalDate auctionDate, LocalDate settlementDate, double cleanPrice, MarketConvention convention) throws DaycountException, BondException {
+        return getYield(settlementDate, cleanPrice, convention.getRule(auctionDate).getAuctionYieldMethod());
+    }
+
+    /**
+     * Returns the clean price of an auction for a given yield, see
+     * getYieldOfAuction.
+     * 
+     * @param auctionDate (LocalDate) the auction date
+     * @param settlementDate (LocalDate) the date of payment
+     * @param yield (double) the yield, e.g. 0.05 for 5%
+     * @param convention (MarketConvention) the convention of the market
+     * @return the clean price per 100 nominal (double)
+     * @throws DaycountException if the days cannot be calculated
+     * @throws BondException if the yield is invalid or there is no rule for this
+     * date
+     */
+    public double getCleanPriceOfAuction(LocalDate auctionDate, LocalDate settlementDate, double yield, MarketConvention convention) throws DaycountException, BondException {
+        return getCleanPrice(settlementDate, yield, convention.getRule(auctionDate).getAuctionYieldMethod());
+    }
+
+    /**
      * Returns the price including accrued interest for a zero curve.
      * 
      * @param settlementDate (LocalDate) the settlement date

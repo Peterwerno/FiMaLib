@@ -86,7 +86,9 @@ class SchemaTest {
         // The sample data was written with 1.0.0, so this also tests the upgrade.
         run("schema-1.1.0.sql");
         run("roles-1.1.0.sql");
+        assertThrows(SQLException.class, () -> run("schema-1.3.0.sql"), "1.2.0 is missing");
         run("schema-1.2.0.sql");
+        run("schema-1.3.0.sql");
         run("sample-conventions.sql");
     }
 
@@ -110,7 +112,7 @@ class SchemaTest {
 
     @Test
     void versionIsRecordedForEachDatabase() throws SQLException {
-        assertEquals("data 1.0.0, raw 1.0.0, static 1.2.0, user 1.0.0", query("""
+        assertEquals("data 1.0.0, raw 1.0.0, static 1.3.0, user 1.0.0", query("""
                 SELECT group_concat(concat(pkSchemaName, ' ', fldMajorVersion, '.', fldMinorVersion, '.', fldRelease)
                     ORDER BY pkSchemaName SEPARATOR ', ')
                 FROM fimalib_static.tblVersions"""));
@@ -121,6 +123,7 @@ class SchemaTest {
         assertThrows(SQLException.class, () -> run("schema-1.0.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.1.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.2.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.3.0.sql"));
         assertEquals("4", query("SELECT count(*) FROM fimalib_static.tblVersions"));
     }
 
@@ -316,6 +319,21 @@ class SchemaTest {
         assertEquals(4, rule.getSettlementDays());
         assertEquals(YieldMethod.SIMPLE_LAST_PERIOD, rule.getYieldMethod());
         assertEquals(LocalDate.of(2026, 12, 18), rule.getSettlementDate(LocalDate.of(2026, 12, 14)));
+    }
+
+    /** 10-year note auctioned on 7 October 2026: 5.300% are a price of 94.864261. */
+    @Test
+    void auctionsHaveTheirOwnYieldMethod() throws Exception {
+        BondReader reader = new BondReader(connection);
+        MarketConvention treasury = reader.readConvention(70, 4);
+        LocalDate auction = LocalDate.of(2026, 10, 7);
+        assertEquals(YieldMethod.SIMPLE_FIRST_PERIOD, treasury.getRule(auction).getAuctionYieldMethod());
+        FixedRateBond note = new FixedRateBond(null, LocalDate.of(2026, 8, 15), LocalDate.of(2036, 8, 15), 0.04625, 2,
+                new DAct_Act_ICMA());
+        assertEquals(94.864261, note.getCleanPriceOfAuction(auction, LocalDate.of(2026, 10, 15), 0.053, treasury), 1e-6);
+        // Empty in the database: the same formula as for trades
+        assertEquals(YieldMethod.COMPOUNDED, reader.readConvention(60, 7).getRule(auction).getAuctionYieldMethod());
+        assertEquals(YieldMethod.MONEY_MARKET, reader.readConvention(61, 7).getRule(auction).getAuctionYieldMethod());
     }
 
     @Test

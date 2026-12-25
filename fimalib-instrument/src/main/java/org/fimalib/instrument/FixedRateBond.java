@@ -396,10 +396,11 @@ public class FixedRateBond extends Bond {
     private class Valuation {
         private final double[] amounts;
         private final double[] periods;
-        private final boolean simple;
+        /** The coupon periods from settlement with simple interest, 0 = none */
+        private final double simplePeriods;
 
         Valuation(LocalDate settlementDate, YieldMethod method) throws DaycountException, BondException {
-            if((method != YieldMethod.COMPOUNDED) && (method != YieldMethod.SIMPLE_LAST_PERIOD)) {
+            if((method != YieldMethod.COMPOUNDED) && (method != YieldMethod.SIMPLE_LAST_PERIOD) && (method != YieldMethod.SIMPLE_FIRST_PERIOD)) {
                 throw new BondException("Yield method " + method + " does not apply to bonds with coupons");
             }
 
@@ -417,7 +418,10 @@ public class FixedRateBond extends Bond {
                 if(isPaid(next + i)) payments++;
             }
 
-            this.simple = (method == YieldMethod.SIMPLE_LAST_PERIOD) && (payments == 1);
+            // The last period of a long last coupon can be more than one period away
+            if((method == YieldMethod.SIMPLE_LAST_PERIOD) && (payments == 1)) this.simplePeriods = this.periods[count - 1];
+            else if(method == YieldMethod.SIMPLE_FIRST_PERIOD) this.simplePeriods = this.periods[0];
+            else this.simplePeriods = 0.0;
         }
 
         private double getPeriodFraction(int index, LocalDate date) throws DaycountException {
@@ -433,21 +437,17 @@ public class FixedRateBond extends Bond {
             double growth = 1.0 + yield / frequency;
             if(!(growth > 0.0)) throw new BondException("Invalid yield: " + yield);
 
-            if(this.simple) {
-                // The last period of a long last coupon can be more than one period away
-                int last = this.amounts.length - 1;
-                double factor = 1.0 + yield / frequency * this.periods[last];
-                if(!(factor > 0.0)) throw new BondException("Invalid yield: " + yield);
-                return new double[] {this.amounts[last] / factor, -this.amounts[last] * this.periods[last] / (frequency * factor * factor)};
-            }
+            double simpleGrowth = 1.0 + yield / frequency * this.simplePeriods;
+            if(!(simpleGrowth > 0.0)) throw new BondException("Invalid yield: " + yield);
 
             double price = 0.0;
             double slope = 0.0;
 
             for(int i=0; i<this.amounts.length; i++) {
-                double presentValue = this.amounts[i] * Math.pow(growth, -this.periods[i]);
+                double compoundedPeriods = this.periods[i] - this.simplePeriods;
+                double presentValue = this.amounts[i] * Math.pow(growth, -compoundedPeriods) / simpleGrowth;
                 price += presentValue;
-                slope -= presentValue * this.periods[i] / (growth * frequency);
+                slope -= presentValue * (compoundedPeriods / growth + this.simplePeriods / simpleGrowth) / frequency;
             }
 
             return new double[] {price, slope};
@@ -461,7 +461,7 @@ public class FixedRateBond extends Bond {
             if(!(dirtyPrice > 0.0) || Double.isInfinite(dirtyPrice)) throw new BondException("Invalid price: " + dirtyPrice);
 
             // The price falls with rising yield
-            double longest = this.simple ? Math.max(1.0, this.periods[this.periods.length - 1]) : 1.0;
+            double longest = Math.max(1.0, this.simplePeriods);
             double low = -frequency / longest * (1.0 - 1e-9);
             double high = 1.0;
 

@@ -67,4 +67,20 @@ public class MarketConventionTest {
         assertEquals(bond.getYield(date("2026-12-28"), 95.18), yield, 0.0);
         assertEquals(95.18, bond.getCleanPriceOfTrade(date("2026-12-23"), yield, bund()), 1e-10);
     }
+
+    @Test
+    public void testYieldOfAuction() throws Exception {
+        GregorianCalendar calendar = new GregorianCalendar();
+        MarketConvention treasury = new MarketConvention("US_GOVT", Map.of(date("1979-01-01"),
+                new MarketRule(1, new Calendar(calendar), YieldMethod.SIMPLE_LAST_PERIOD, YieldMethod.SIMPLE_FIRST_PERIOD, new DAct_Act_ICMA(), 2)));
+        FixedRateBond bond = new FixedRateBond(Currency.getInstance("USD"), date("2026-08-15"), date("2036-08-15"), 0.04625, 2, new DAct_Act_ICMA());
+
+        assertEquals(94.864261, bond.getCleanPriceOfAuction(date("2026-10-07"), date("2026-10-15"), 0.053, treasury), 1e-6);
+        assertEquals(0.053, bond.getYieldOfAuction(date("2026-10-07"), date("2026-10-15"), 94.864261, treasury), 1e-8);
+        // The price of a trade with this yield is higher
+        assertEquals(94.871489, bond.getCleanPriceOfTrade(date("2026-10-14"), 0.053, treasury), 1e-6);
+
+        // Without its own formula, an auction uses the one for trades
+        assertEquals(YieldMethod.COMPOUNDED, bund().getRule(date("2026-12-23")).getAuctionYieldMethod());
+    }
 }

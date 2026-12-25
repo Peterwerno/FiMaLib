@@ -9,6 +9,7 @@ The database schema of FiMaLib for MariaDB 10.11 or later, and `BondReader`, whi
 | [`schema-1.1.0.sql`](src/main/resources/org/fimalib/db/schema-1.1.0.sql) | Upgrade: market conventions and the calendars they need |
 | [`roles-1.1.0.sql`](src/main/resources/org/fimalib/db/roles-1.1.0.sql) | Rights of the role on the new tables |
 | [`schema-1.2.0.sql`](src/main/resources/org/fimalib/db/schema-1.2.0.sql) | Upgrade: further daycount conventions and the calendar of Brazil |
+| [`schema-1.3.0.sql`](src/main/resources/org/fimalib/db/schema-1.3.0.sql) | Upgrade: yield formula of auctions |
 
 ## Databases
 
@@ -29,14 +30,15 @@ Version 1.0.0 covers government bonds, prices, time series, curves, licences, da
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.1.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < roles-1.1.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.2.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < schema-1.3.0.sql
 
-To upgrade an older installation, make a backup and run only the scripts after its version. The import needs version 1.1.0 or later.
+To upgrade an older installation, make a backup and run only the scripts after its version. The import needs version 1.1.0 or later, `BondReader` and scripts with market data need 1.3.0.
 
 The first script never drops or overwrites anything. It stops at once if `fimalib_raw` already exists. Check that it was completed:
 
     SELECT * FROM fimalib_static.tblVersions;
 
-This must return four rows, with version 1.2.0 for `static` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
+This must return four rows, with version 1.3.0 for `static` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
 
 ## Market conventions
 
@@ -58,6 +60,7 @@ A bond refers to a convention such as `DE_GOVT` with `tblBonds.fkConventionID`. 
     double yield = bond.getYieldOfTrade(LocalDate.of(2026, 12, 23), 95.18, convention);
 
 - **The trade date decides**, not the date of the calculation. A trade of 23 December 2026 is settled in T+2 whenever it is calculated.
+- **Auctions** can have their own formula in `fldAuctionYieldMethod`. If it is empty, `fldYieldMethod` applies. `US_GOVT` uses `simpleFirstPeriod`, because the US Treasury calculates the price from the yield with simple interest until the next coupon date (31 CFR 356, appendix B). `bond.getYieldOfAuction` and `bond.getCleanPriceOfAuction` need the auction date and the date of payment, which the issuer announces. `<bondYield>` and `<bondPrice>` in scripts always use the formula for trades.
 - **A change of the market is a new row** with its first trade date. It can be entered in advance. Existing rows are only changed if they were wrong, because this changes past results.
 - **Terms of a bond do not follow the market.** Daycount convention and frequency are in `tblLegs`. If they are empty, the rule at the start of interest provides them, and they stay the same for the life of the bond.
 - **Irregular coupons:** `fldFirstPayment` in `tblLegs` is needed for a long first coupon, `fldLastRegularPayment` (the coupon date before the last coupon) for a short or long last coupon. A bond that only pays at maturity has its interest start there.
