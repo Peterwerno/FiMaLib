@@ -89,7 +89,23 @@ class SchemaTest {
         assertThrows(SQLException.class, () -> run("schema-1.3.0.sql"), "1.2.0 is missing");
         run("schema-1.2.0.sql");
         run("schema-1.3.0.sql");
+        upgradeFirstPayments();
         run("sample-conventions.sql");
+    }
+
+    /** Older imports put the first payment from the Bundesbank into the leg of the Finanzagentur. */
+    private static void upgradeFirstPayments() throws IOException, SQLException {
+        execute("UPDATE fimalib_static.tblDataSources SET fldSourceName = if(pkDataSourceID = 1, "
+                + "'Bundesrepublik Deutschland - Finanzagentur GmbH', "
+                + "'Deutsche Bundesbank, prices of German government securities') WHERE pkDataSourceID IN (1, 2)");
+        execute("UPDATE fimalib_static.tblLegs SET fldFirstPayment = '2024-04-15' WHERE pkfkInstrumentID IN (31, 32)");
+        run("schema-1.4.0.sql");
+        assertEquals("31 1 1 2", query("SELECT concat_ws(' ', pkfkInstrumentID, pkfkDataSourceID, pkLegNumber, "
+                + "fkFirstPaymentSourceID) FROM fimalib_static.tblLegs WHERE fkFirstPaymentSourceID IS NOT NULL"));
+        assertRejected("UPDATE fimalib_static.tblLegs SET fldFirstPayment = NULL WHERE pkfkInstrumentID = 31");
+        execute("UPDATE fimalib_static.tblLegs SET fldFirstPayment = NULL, fkFirstPaymentSourceID = NULL");
+        execute("UPDATE fimalib_static.tblDataSources SET fldSourceName = if(pkDataSourceID = 1, 'Amtlich', 'Vendor A') "
+                + "WHERE pkDataSourceID IN (1, 2)");
     }
 
     @AfterAll
@@ -112,7 +128,7 @@ class SchemaTest {
 
     @Test
     void versionIsRecordedForEachDatabase() throws SQLException {
-        assertEquals("data 1.0.0, raw 1.0.0, static 1.3.0, user 1.0.0", query("""
+        assertEquals("data 1.0.0, raw 1.0.0, static 1.4.0, user 1.0.0", query("""
                 SELECT group_concat(concat(pkSchemaName, ' ', fldMajorVersion, '.', fldMinorVersion, '.', fldRelease)
                     ORDER BY pkSchemaName SEPARATOR ', ')
                 FROM fimalib_static.tblVersions"""));
@@ -124,6 +140,7 @@ class SchemaTest {
         assertThrows(SQLException.class, () -> run("schema-1.1.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.2.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.3.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.4.0.sql"));
         assertEquals("4", query("SELECT count(*) FROM fimalib_static.tblVersions"));
     }
 

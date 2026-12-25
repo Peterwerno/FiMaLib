@@ -76,7 +76,6 @@ The first import creates the sources and their licences. Check them before the d
 
 - Not imported: strips, retail securities (Bundesschatzbriefe, Finanzierungsschätze, Tagesanleihe), bonds in US dollars, floating rate bonds and the joint bond with the federal states.
 - 95 German securities that matured before June 1999 fail, because the list has no coupon for them.
-- Bonds have the first interest payment only if the source provides it. For German bonds with a long first coupon it is taken from the accrued interest in the prices of the Bundesbank, so `bund-prices` completes it.
-- The first interest payment that is derived from the Bundesbank prices is stored in the row of the Finanzagentur. The database does not show that this one date comes from another source.
+- Bonds have the first interest payment only if the source provides it. For German bonds with a long first coupon it is taken from the accrued interest in the prices of the Bundesbank, so `bund-prices` completes it and stores the Bundesbank as the source of this date.
 - The base value of the index is missing for German inflation linked bonds.
 - Prices of US securities are auction prices only. The sources used here have no daily prices.

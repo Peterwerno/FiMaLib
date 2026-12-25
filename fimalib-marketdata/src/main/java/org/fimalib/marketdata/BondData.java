@@ -19,6 +19,7 @@
 package org.fimalib.marketdata;
 
 import java.time.LocalDate;
+import java.util.List;
 import org.fimalib.calc.cal.daycount.DaycountException;
 import org.fimalib.instrument.Bond;
 import org.fimalib.instrument.BondException;
@@ -32,9 +33,12 @@ import org.fimalib.script.ScriptException;
 /**
  * A bond with the convention of its market.
  * 
+ * @param furtherSources the numbers of the sources of single terms, if they
+ * differ from the source of the bond
+ * 
  * @author Peter Werno
  */
-record BondData(String name, Bond bond, MarketConvention convention) {
+record BondData(String name, List<Long> furtherSources, Bond bond, MarketConvention convention) {
     /**
      * @param value the yield, the clean price or the spread
      */
