@@ -23,6 +23,8 @@
     <modules>
         <module>fimalib-calc</module>
         <module>fimalib-instrument</module>
+        <module>fimalib-script</module>
+        <module>fimalib-simulation</module>
         <module>fimalib-db</module>
     </modules>
 
@@ -44,6 +46,11 @@
             <dependency>
                 <groupId>org.fimalib</groupId>
                 <artifactId>fimalib-calc</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fimalib</groupId>
+                <artifactId>fimalib-script</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

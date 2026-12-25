@@ -1,0 +1,53 @@
+<script xmlns="https://fimalib.org/ns/script/2" name="floater-mit-zinsgrenzen">
+
+  <variable name="r0"    type="double" value="0.025"/>
+  <variable name="a"     type="double" value="0.20"/>
+  <variable name="b"     type="double" value="0.030"/>
+  <variable name="sigma" type="double" value="0.010"/>
+  <variable name="floor" type="double" value="0.015"/>
+  <variable name="cap"   type="double" value="0.035"/>
+
+  <function name="B" args="tau" value="(1 - exp(-a*tau)) / a"/>
+  <function name="zero" args="r, tau"
+            value="exp((B(tau)-tau)*(b - sigma^2/(2*a^2)) - sigma^2*B(tau)^2/(4*a) - B(tau)*r)"/>
+  <function name="rate" args="r, tau" value="(1/zero(r, tau) - 1) / tau"/>
+
+  <variable name="paths" type="int"    value="25000"/>
+  <variable name="price" type="double" value="0"/>
+  <variable name="error" type="double" value="1"/>
+
+  <while test="error gt 0.003">
+    <assign name="paths" value="paths * 2"/>
+
+    <simulation paths="paths" seed="42" years="5" steps="60">
+      <schedule name="couponDate" every="6"/>
+      <normal name="z"/>
+
+      <state name="r"      start="r0"/>
+      <state name="df"     start="1"/>
+      <state name="coupon" start="min(max(rate(r0, 0.5), floor), cap)"/>
+      <state name="pv"     start="0"/>
+
+      <timestep>
+        <variable name="r1"  type="double"
+                  value="b + (r-b)*exp(-a*dt) + sigma*sqrt((1-exp(-2*a*dt))/(2*a))*z"/>
+        <variable name="df1" type="double" value="df * exp(-(r+r1)/2*dt)"/>
+        <next name="r"  value="r1"/>
+        <next name="df" value="df1"/>
+        <if test="couponDate">
+          <then>
+            <next name="pv"     value="pv + 100*coupon*0.5*df1"/>
+            <next name="coupon" value="min(max(rate(r1, 0.5), floor), cap)"/>
+          </then>
+        </if>
+      </timestep>
+
+      <result name="value" value="pv + 100*df"/>
+      <mean of="value" into="price" error="error"/>
+    </simulation>
+  </while>
+
+  <out value="price"/>
+  <out value="error"/>
+  <out value="paths"/>
+</script>

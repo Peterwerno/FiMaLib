@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="https://fimalib.org/ns/script/2"
+           targetNamespace="https://fimalib.org/ns/script/2"
+           elementFormDefault="qualified">
+
+  <xs:element name="script">
+    <xs:complexType>
+      <xs:complexContent>
+        <xs:extension base="commands">
+          <xs:attribute name="name" type="xs:string"/>
+        </xs:extension>
+      </xs:complexContent>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:simpleType name="name">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Za-z_][A-Za-z0-9_]{0,63}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="names">
+    <xs:restriction base="xs:string">
+      <xs:pattern value=" *[A-Za-z_][A-Za-z0-9_]{0,63} *(, *[A-Za-z_][A-Za-z0-9_]{0,63} *){0,19}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="formula">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="type">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="double"/>
+      <xs:enumeration value="int"/>
+      <xs:enumeration value="boolean"/>
+      <xs:enumeration value="string"/>
+      <xs:enumeration value="date"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- Every command can stand in place of this element -->
+  <xs:element name="statement" abstract="true"/>
+
+  <xs:complexType name="commands">
+    <xs:sequence>
+      <xs:element ref="statement" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:element name="variable" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="name" type="name" use="required"/>
+      <xs:attribute name="type" type="type" use="required"/>
+      <xs:attribute name="value" type="formula" use="required"/>
+      <xs:attribute name="input" type="xs:boolean"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="assign" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="name" type="name" use="required"/>
+      <xs:attribute name="value" type="formula" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="function" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="name" type="name" use="required"/>
+      <xs:attribute name="args" type="names" use="required"/>
+      <xs:attribute name="value" type="formula" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="if" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="then" type="commands"/>
+        <xs:element name="else" type="commands" minOccurs="0"/>
+      </xs:sequence>
+      <xs:attribute name="test" type="formula" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="switch" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="case" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:complexContent>
+              <xs:extension base="commands">
+                <xs:attribute name="value" type="formula" use="required"/>
+              </xs:extension>
+            </xs:complexContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="default" type="commands" minOccurs="0"/>
+      </xs:sequence>
+      <xs:attribute name="value" type="formula" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="for" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:complexContent>
+        <xs:extension base="commands">
+          <xs:attribute name="variable" type="name" use="required"/>
+          <xs:attribute name="start" type="formula" use="required"/>
+          <xs:attribute name="end" type="formula" use="required"/>
+          <xs:attribute name="step" type="formula"/>
+        </xs:extension>
+      </xs:complexContent>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="while" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:complexContent>
+        <xs:extension base="commands">
+          <xs:attribute name="test" type="formula" use="required"/>
+        </xs:extension>
+      </xs:complexContent>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="out" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="value" type="formula" use="required"/>
+      <xs:attribute name="name" type="xs:string"/>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- building blocks -->
+</xs:schema>
