@@ -60,6 +60,20 @@ public class ComplexTest {
     
     NumberFormat format = NumberFormat.getInstance(Locale.US);
     
+    /**
+     * Compares a result with an expected value that is rounded to 3 decimals.
+     * 
+     * The last digits of Math.exp, Math.sin etc. depend on the platform and the
+     * Java version. Large results must therefore not be compared digit by digit.
+     */
+    private void assertComplexEquals(String expected, Complex actual, String message) throws ParseException {
+        Complex expectedValue = new Complex(expected, format);
+        double tolerance = 0.000501 + 1e-12 * Math.hypot(expectedValue.getValue(), expectedValue.getImg());
+        
+        assertEquals(expectedValue.getValue(), actual.getValue(), tolerance, message + " (real part)");
+        assertEquals(expectedValue.getImg(), actual.getImg(), tolerance, message + " (img part)");
+    }
+    
     /* =======================================================================
     * Testing Access, constructor and comparison methods
     * ========================================================================
@@ -234,7 +248,7 @@ public class ComplexTest {
                     Complex cv = new Complex(testValues[i], format);
                     Complex cv2 = new Complex(testValues[j], format);
                     
-                    assertEquals(powResults[i-10][j-10], cv.pow(cv2).toString(), "Result of pow operation is incorrect (" + testValues[i] + "^" + testValues[j] + ")");
+                    assertComplexEquals(powResults[i-10][j-10], cv.pow(cv2), "Result of pow operation is incorrect (" + testValues[i] + "^" + testValues[j] + ")");
                     
                 }
                 catch (ParseException ex) {
@@ -326,7 +340,7 @@ public class ComplexTest {
                 Complex cvres = (Complex)(cv.exp());
                 
                 if(!expResults[i].equals("##ERR##")) {
-                    assertEquals(expResults[i], cvres.toString(), "Values should be equal");
+                    assertComplexEquals(expResults[i], cvres, "Values should be equal");
                     
                     // Do the control:
                     
