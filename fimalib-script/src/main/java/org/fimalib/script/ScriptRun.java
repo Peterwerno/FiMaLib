@@ -20,6 +20,7 @@ package org.fimalib.script;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,6 +37,7 @@ public final class ScriptRun {
     private final Map<String, Object> inputs;
     private final Map<String, Object> results = new LinkedHashMap<>();
     private final AtomicLong operations = new AtomicLong();
+    private final AtomicLong memory = new AtomicLong();
     private final long start = System.nanoTime();
     private final long maxNanos;
     private ExecutorService executor;
@@ -73,14 +75,20 @@ public final class ScriptRun {
     }
 
     /**
-     * Stops the run if a building block needs more memory than allowed.
+     * Stops the run if more memory is needed than allowed, together with the
+     * strings and lists that the script already keeps.
      * 
      * @param bytes (double) the number of bytes
      */
     public void requireMemory(double bytes) {
-        if (bytes > this.limits.maxMemoryBytes()) {
+        if (this.memory.get() + bytes > this.limits.maxMemoryBytes()) {
             throw new ScriptLimitException("Memory limit of " + this.limits.maxMemoryBytes() + " bytes exceeded");
         }
+    }
+
+    void hold(long bytes) {
+        if (bytes > 0) this.requireMemory(bytes);
+        this.memory.addAndGet(bytes);
     }
 
     private ScriptLimitException tooManyOperations() {
@@ -115,7 +123,16 @@ public final class ScriptRun {
     }
 
     void putResult(String name, Object value) {
+        this.hold(resultBytes(value) - resultBytes(this.results.get(name)));
         this.results.put(name, value);
+    }
+
+    private static long resultBytes(Object value) {
+        if (!(value instanceof List<?> list)) return ScriptList.bytes(value);
+
+        long bytes = 48;
+        for (Object element : list) bytes += 8 + ScriptList.bytes(element);
+        return bytes;
     }
 
     ScriptResult finish() {

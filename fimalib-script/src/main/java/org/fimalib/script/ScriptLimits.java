@@ -30,7 +30,8 @@ import java.time.Duration;
  * @param maxStringLength number of characters in a string value
  * @param maxOperations number of calculation steps in one run
  * @param maxDuration elapsed time of one run
- * @param maxMemoryBytes memory that building blocks may reserve for results
+ * @param maxMemoryBytes estimated memory for strings, lists and the results of
+ * building blocks
  * 
  * @author Peter Werno
  */
@@ -38,6 +39,9 @@ public record ScriptLimits(int maxSourceBytes, int maxElements, int maxFormulaLe
         int maxStringLength, long maxOperations, Duration maxDuration, long maxMemoryBytes) {
     /** Maximum nesting of XML elements */
     static final int MAX_ELEMENT_DEPTH = 64;
+
+    /** Maximum nesting of commands, including the procedures they call */
+    static final int MAX_COMMAND_DEPTH = 200;
 
     /** Maximum depth of a formula, including the functions it calls */
     static final int MAX_FORMULA_DEPTH = 500;
@@ -52,7 +56,7 @@ public record ScriptLimits(int maxSourceBytes, int maxElements, int maxFormulaLe
 
     /**
      * @return limits for scripts on the own computer: 1 MB source, five
-     * minutes, 256 MB for results
+     * minutes, 256 MB for strings, lists and results
      */
     public static ScriptLimits defaults() {
         return new ScriptLimits(1 << 20, 10_000, 4_000, 10_000,

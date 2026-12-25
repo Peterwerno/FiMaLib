@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,7 +40,8 @@ import java.util.function.Supplier;
  */
 public final class ScriptCompiler {
     /** Commands without effects outside of the calculation */
-    private static final Set<String> CALCULATIONS = Set.of("variable", "assign", "if", "switch", "for", "while");
+    private static final Set<String> CALCULATIONS = Set.of("variable", "assign", "append", "if", "switch", "for", "foreach",
+            "while", "try", "throw", "call");
 
     private final ScriptLimits limits;
     private final Map<String, BuildingBlock.StatementCompiler> coreStatements;
@@ -47,7 +49,13 @@ public final class ScriptCompiler {
     private final Deque<Map<String, Variable>> scopes = new ArrayDeque<>();
     private final Map<String, ScriptFunction> functions = new HashMap<>();
     private final Set<String> inputs = new HashSet<>();
-    private String currentFunction;
+    private final Map<String, Procedure> procedures = new HashMap<>();
+    private String currentDefinition;
+    private Map<String, Variable> hiddenScope;
+    private boolean parallel;
+    private boolean calculationsOnly;
+    private int depth;
+    private int deepest;
     private int slots;
     private int region;
 
@@ -67,12 +75,29 @@ public final class ScriptCompiler {
      * Compiles commands in a scope of their own.
      */
     public Statement[] compileAll(List<ScriptElement> elements) {
+        this.checkDepth(1);
+        this.depth++;
+        Statement[] compiled = this.compileInScope(elements);
+        this.depth--;
+        return compiled;
+    }
+
+    /**
+     * Commands are executed recursively, so their nesting must be limited.
+     */
+    private void checkDepth(int additional) {
+        this.deepest = Math.max(this.deepest, this.depth + additional);
+        if (this.deepest > ScriptLimits.MAX_COMMAND_DEPTH) throw new ScriptException("Commands are nested too deeply");
+    }
+
+    private Statement[] compileInScope(List<ScriptElement> elements) {
         return this.inScope(() -> {
             List<Statement> result = new ArrayList<>();
             for (ScriptElement element : elements) {
                 BuildingBlock.StatementCompiler statement = this.statements.get(element.getName());
                 if (statement == null) throw element.error("<" + element.getName() + "> is not allowed here");
 
+                if (!CALCULATIONS.contains(element.getName())) this.calculationsOnly = false;
                 Statement compiled = this.located(element, () -> statement.compile(element, this));
                 // Definitions, such as functions, do not produce a command
                 if (compiled != null) result.add(compiled);
@@ -93,12 +118,15 @@ public final class ScriptCompiler {
         Map<String, BuildingBlock.StatementCompiler> before = this.statements;
         this.statements = new HashMap<>(additional);
         for (String name : CALCULATIONS) this.statements.put(name, this.coreStatements.get(name));
+        boolean parallelBefore = this.parallel;
+        this.parallel = true;
         this.region++;
         try {
             return this.inScope(task);
         }
         finally {
             this.region--;
+            this.parallel = parallelBefore;
             this.statements = before;
         }
     }
@@ -144,6 +172,8 @@ public final class ScriptCompiler {
 
     private Variable declare(String name, Type type, boolean writable) {
         for (Map<String, Variable> scope : this.scopes) {
+            // Names in a procedure may hide variables of the script
+            if (scope == this.hiddenScope) break;
             if (scope.containsKey(name)) throw new ScriptException("Variable " + name + " is already defined");
         }
 
@@ -230,7 +260,7 @@ public final class ScriptCompiler {
         }
         if (this.functions.containsKey(name)) throw element.error("Function " + name + " is already defined");
 
-        this.currentFunction = name;
+        this.currentDefinition = name;
         ScriptFunction function = this.inScope(() -> {
             String[] names = element.getAttribute("args").split(",");
             int[] arguments = new int[names.length];
@@ -239,16 +269,79 @@ public final class ScriptCompiler {
             }
             return new ScriptFunction(arguments, this.formula(element, "value"));
         });
-        this.currentFunction = null;
+        this.currentDefinition = null;
         this.functions.put(name, function);
     }
 
     ScriptFunction resolveFunction(String name) {
         ScriptFunction function = this.functions.get(name);
         if (function != null) return function;
-        if (name.equals(this.currentFunction)) throw new ScriptException("Function " + name + " cannot call itself");
+        if (name.equals(this.currentDefinition)) throw new ScriptException("Function " + name + " cannot call itself");
 
         throw new ScriptException("Unknown function " + name);
+    }
+
+    /**
+     * Translates a procedure. It can read variables that were defined before
+     * it, but it returns results only through its output parameters.
+     */
+    void defineProcedure(ScriptElement element) {
+        String name = element.getAttribute("name");
+        if (this.scopes.size() > 1) throw element.error("Procedures must be defined at the top of the script");
+        if (this.procedures.containsKey(name)) throw element.error("Procedure " + name + " is already defined");
+
+        int depthBefore = this.depth;
+        int deepestBefore = this.deepest;
+        this.depth = 0;
+        this.deepest = 0;
+        this.calculationsOnly = true;
+        this.currentDefinition = name;
+        this.hiddenScope = this.scopes.element();
+        this.region++;
+        Procedure procedure = this.inScope(() -> {
+            Map<String, Procedure.Parameter> parameters = new LinkedHashMap<>();
+            for (ScriptElement child : element.getChildren("parameter")) {
+                Procedure.Parameter parameter = this.located(child, () -> this.compileParameter(child));
+                parameters.put(parameter.variable().getName(), parameter);
+            }
+            List<ScriptElement> commands = element.getChildren().stream()
+                    .filter(child -> !child.getName().equals("parameter")).toList();
+            Statement[] body = this.compileAll(commands);
+            return new Procedure(parameters, body, this.deepest, this.calculationsOnly);
+        });
+        this.region--;
+        this.hiddenScope = null;
+        this.currentDefinition = null;
+        this.depth = depthBefore;
+        this.deepest = deepestBefore;
+        this.procedures.put(name, procedure);
+    }
+
+    private Procedure.Parameter compileParameter(ScriptElement element) {
+        Type type = Type.parse(element.getAttribute("type"));
+        Expression value = this.formula(element, "value", type);
+        boolean output = CoreStatements.isTrue(element.getAttribute("output"));
+        if (output && value == null) throw new ScriptException("An output parameter needs a starting value");
+
+        return new Procedure.Parameter(this.declareWritable(element.getAttribute("name"), type), value, output);
+    }
+
+    /**
+     * Finds a procedure that can be called in the current part of the script.
+     */
+    Procedure resolveProcedure(String name) {
+        Procedure procedure = this.procedures.get(name);
+        if (procedure == null) {
+            throw new ScriptException(name.equals(this.currentDefinition)
+                    ? "Procedure " + name + " cannot call itself" : "Unknown procedure " + name);
+        }
+        if (!procedure.calculationsOnly()) {
+            if (this.parallel) throw new ScriptException("Procedure " + name + " does more than calculate and is not allowed here");
+            this.calculationsOnly = false;
+        }
+        this.checkDepth(procedure.depth());
+
+        return procedure;
     }
 
     int[] reserveSlots(int count) {

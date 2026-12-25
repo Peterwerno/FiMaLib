@@ -30,23 +30,56 @@ public final class Frame {
     final double[] numbers;
     final Object[] objects;
     private final ScriptRun run;
+    /** Values shared with the frame this one was forked from, or null */
+    private final Object[] shared;
     private long pending;
+    private long held;
 
     Frame(int size, ScriptRun run) {
-        this(new double[size], new Object[size], run);
+        this(new double[size], new Object[size], run, null);
     }
 
-    private Frame(double[] numbers, Object[] objects, ScriptRun run) {
+    private Frame(double[] numbers, Object[] objects, ScriptRun run, Object[] shared) {
         this.numbers = numbers;
         this.objects = objects;
         this.run = run;
+        this.shared = shared;
     }
 
     /**
      * Copies the current values into a new frame for another thread.
      */
     public Frame fork() {
-        return new Frame(this.numbers.clone(), this.objects.clone(), this.run);
+        return new Frame(this.numbers.clone(), this.objects.clone(), this.run, this.objects.clone());
+    }
+
+    /**
+     * Stores a string, date or list and counts its memory. Shared values are
+     * already counted by the frame they come from.
+     */
+    void setObject(int slot, Object value) {
+        boolean isShared = this.shared != null && this.shared[slot] != null;
+        this.hold(ScriptList.bytes(value) - (isShared ? 0 : ScriptList.bytes(this.objects[slot])));
+        if (isShared) this.shared[slot] = null;
+        this.objects[slot] = value;
+    }
+
+    /**
+     * Counts memory for strings and lists that this frame keeps.
+     * 
+     * @param bytes (long) the additional memory, negative if less is needed
+     */
+    void hold(long bytes) {
+        if (bytes == 0) return;
+        this.run.hold(bytes);
+        this.held += bytes;
+    }
+
+    /**
+     * Returns the memory of a forked frame that is no longer used.
+     */
+    public void release() {
+        this.hold(-this.held);
     }
 
     public ScriptRun getRun() {

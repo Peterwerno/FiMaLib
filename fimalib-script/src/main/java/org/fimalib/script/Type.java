@@ -24,14 +24,23 @@ package org.fimalib.script;
  * @author Peter Werno
  */
 public enum Type {
-    DOUBLE, INT, BOOLEAN, STRING, DATE;
+    DOUBLE("double"), INT("int"), BOOLEAN("boolean"), STRING("string"), DATE("date"),
+    DOUBLE_LIST("double[]"), INT_LIST("int[]"), BOOLEAN_LIST("boolean[]"), STRING_LIST("string[]"), DATE_LIST("date[]"),
+    /** The type of the formula [], which fits every list. Variables cannot have it. */
+    EMPTY_LIST("[]");
 
     /** Largest whole number that a double represents without gaps */
     static final double MAX_INT = 9007199254740992.0;
 
+    private final String text;
+
+    Type(String text) {
+        this.text = text;
+    }
+
     static Type parse(String name) {
         for (Type type : values()) {
-            if (type.toString().equals(name)) return type;
+            if (type != EMPTY_LIST && type.text.equals(name)) return type;
         }
 
         throw new ScriptException("Unknown type " + name);
@@ -39,6 +48,10 @@ public enum Type {
 
     public boolean isNumeric() {
         return this == DOUBLE || this == INT;
+    }
+
+    public boolean isList() {
+        return this.ordinal() >= DOUBLE_LIST.ordinal();
     }
 
     /**
@@ -50,14 +63,43 @@ public enum Type {
     }
 
     /**
+     * @return the type of the elements of a list
+     */
+    Type getElementType() {
+        return switch (this) {
+            case DOUBLE_LIST -> DOUBLE;
+            case INT_LIST -> INT;
+            case BOOLEAN_LIST -> BOOLEAN;
+            case STRING_LIST -> STRING;
+            case DATE_LIST -> DATE;
+            default -> throw new IllegalStateException(this + " has no elements");
+        };
+    }
+
+    /**
+     * @return the type of a list with elements of this type
+     */
+    Type getListType() {
+        return switch (this) {
+            case DOUBLE -> DOUBLE_LIST;
+            case INT -> INT_LIST;
+            case BOOLEAN -> BOOLEAN_LIST;
+            case STRING -> STRING_LIST;
+            case DATE -> DATE_LIST;
+            default -> throw new ScriptException("Lists cannot contain lists");
+        };
+    }
+
+    /**
      * Checks if a value of another type can be stored in a variable of this type.
      */
     boolean accepts(Type other) {
-        return this == other || (this == DOUBLE && other == INT);
+        return this == other || (this == DOUBLE && other == INT) || (this == DOUBLE_LIST && other == INT_LIST)
+                || (this.isList() && other == EMPTY_LIST);
     }
 
     @Override
     public String toString() {
-        return this.name().toLowerCase(java.util.Locale.ROOT);
+        return this.text;
     }
 }

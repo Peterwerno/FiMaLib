@@ -39,6 +39,11 @@
       <xs:enumeration value="boolean"/>
       <xs:enumeration value="string"/>
       <xs:enumeration value="date"/>
+      <xs:enumeration value="double[]"/>
+      <xs:enumeration value="int[]"/>
+      <xs:enumeration value="boolean[]"/>
+      <xs:enumeration value="string[]"/>
+      <xs:enumeration value="date[]"/>
     </xs:restriction>
   </xs:simpleType>
 
@@ -63,6 +68,14 @@
   <xs:element name="assign" substitutionGroup="statement">
     <xs:complexType>
       <xs:attribute name="name" type="name" use="required"/>
+      <xs:attribute name="index" type="formula"/>
+      <xs:attribute name="value" type="formula" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="append" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="name" type="name" use="required"/>
       <xs:attribute name="value" type="formula" use="required"/>
     </xs:complexType>
   </xs:element>
@@ -72,6 +85,38 @@
       <xs:attribute name="name" type="name" use="required"/>
       <xs:attribute name="args" type="names" use="required"/>
       <xs:attribute name="value" type="formula" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="procedure" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="parameter" minOccurs="0" maxOccurs="100">
+          <xs:complexType>
+            <xs:attribute name="name" type="name" use="required"/>
+            <xs:attribute name="type" type="type" use="required"/>
+            <xs:attribute name="value" type="formula"/>
+            <xs:attribute name="output" type="xs:boolean"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element ref="statement" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="name" type="name" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="call" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="argument" minOccurs="0" maxOccurs="100">
+          <xs:complexType>
+            <xs:attribute name="name" type="name" use="required"/>
+            <xs:attribute name="value" type="formula"/>
+            <xs:attribute name="into" type="name"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="procedure" type="name" use="required"/>
     </xs:complexType>
   </xs:element>
 
@@ -116,6 +161,17 @@
     </xs:complexType>
   </xs:element>
 
+  <xs:element name="foreach" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:complexContent>
+        <xs:extension base="commands">
+          <xs:attribute name="variable" type="name" use="required"/>
+          <xs:attribute name="in" type="formula" use="required"/>
+        </xs:extension>
+      </xs:complexContent>
+    </xs:complexType>
+  </xs:element>
+
   <xs:element name="while" substitutionGroup="statement">
     <xs:complexType>
       <xs:complexContent>
@@ -123,6 +179,31 @@
           <xs:attribute name="test" type="formula" use="required"/>
         </xs:extension>
       </xs:complexContent>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="try" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element ref="statement" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="catch" minOccurs="0">
+          <xs:complexType>
+            <xs:complexContent>
+              <xs:extension base="commands">
+                <xs:attribute name="message" type="name"/>
+                <xs:attribute name="line" type="name"/>
+              </xs:extension>
+            </xs:complexContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="finally" type="commands" minOccurs="0"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="throw" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="message" type="formula" use="required"/>
     </xs:complexType>
   </xs:element>
 

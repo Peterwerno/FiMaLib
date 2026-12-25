@@ -196,6 +196,9 @@ final class Simulation extends Statement {
                 this.stopped.set(true);
                 throw ex;
             }
+            finally {
+                copy.release();
+            }
         }
 
         private void storeResults() {
