@@ -52,23 +52,33 @@ class ReferenceData {
     static final String CURVE_EURO_ALL = "Euro area government zero curve, all ratings, ECB";
     static final String CURVE_TREASURY = "US Treasury par curve";
 
+    private static final String BUNDESBANK_TERMS = "https://www.bundesbank.de/de/startseite/benutzerhinweise/"
+            + "nutzungsbedingungen-fuer-den-allgemeinen-gebrauch-der-website-763554";
+
     /** Data sources. The last two decide on the use of the identifiers only. */
     enum Provider {
-        TREASURY("U.S. Treasury Fiscal Data", "https://fiscaldata.treasury.gov/"),
-        FINANZAGENTUR("Bundesrepublik Deutschland - Finanzagentur GmbH", "https://www.deutsche-finanzagentur.de/"),
-        BUNDESBANK("Deutsche Bundesbank, prices of German government securities", "https://www.bundesbank.de/"),
-        BUNDESBANK_STATISTICS("Deutsche Bundesbank, statistics", "https://www.bundesbank.de/"),
-        ECB("European Central Bank, ECB Data Portal", "https://data.ecb.europa.eu/"),
-        TREASURY_RATES("U.S. Department of the Treasury, interest rate statistics", "https://home.treasury.gov/"),
-        ISIN("ISIN", null),
-        CUSIP("CUSIP", null);
+        TREASURY("U.S. Treasury Fiscal Data", "https://fiscaldata.treasury.gov/",
+                "https://fiscaldata.treasury.gov/api-documentation/"),
+        FINANZAGENTUR("Bundesrepublik Deutschland - Finanzagentur GmbH", "https://www.deutsche-finanzagentur.de/",
+                "https://www.deutsche-finanzagentur.de/impressum"),
+        BUNDESBANK("Deutsche Bundesbank, prices of German government securities", "https://www.bundesbank.de/",
+                BUNDESBANK_TERMS),
+        BUNDESBANK_STATISTICS("Deutsche Bundesbank, statistics", "https://www.bundesbank.de/", BUNDESBANK_TERMS),
+        ECB("European Central Bank, ECB Data Portal", "https://data.ecb.europa.eu/",
+                "https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/html/usage_policy.en.html"),
+        TREASURY_RATES("U.S. Department of the Treasury, interest rate statistics", "https://home.treasury.gov/",
+                "https://home.treasury.gov/subfooter/site-policies-and-notices"),
+        ISIN("ISIN", null, null),
+        CUSIP("CUSIP", null, null);
 
         final String title;
         final String url;
+        final String termsUrl;
 
-        Provider(String title, String url) {
+        Provider(String title, String url, String termsUrl) {
             this.title = title;
             this.url = url;
+            this.termsUrl = termsUrl;
         }
     }
 
@@ -89,8 +99,11 @@ class ReferenceData {
         for (Provider provider : Provider.values()) {
             providers.put(provider, find("fimalib_static.tblDataSources", "pkDataSourceID",
                     Row.of("fldSourceName", provider.title), Row.of("fldSourceKind", "public")
-                            .with("fldURL", provider.url).with("fldTermsChecked", TERMS_CHECKED)
-                            .with("fldActive", true)));
+                            .with("fldURL", provider.url).with("fldTermsURL", provider.termsUrl)
+                            .with("fldTermsChecked", TERMS_CHECKED).with("fldActive", true)));
+            // Older versions did not store the address of the terms.
+            database.update("fimalib_static.tblDataSources", Row.of("fldTermsURL", provider.termsUrl),
+                    Row.of("pkDataSourceID", id(provider)).with("ifnull(fldTermsURL, '')", ""));
         }
         for (Provider provider : List.of(Provider.ISIN, Provider.CUSIP)) {
             int length = provider == Provider.ISIN ? 12 : 9;

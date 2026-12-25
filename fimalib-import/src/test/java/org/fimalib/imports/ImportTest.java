@@ -335,6 +335,24 @@ class ImportTest {
         assertEquals(1, count("fimalib_user.tblUsers"));
     }
 
+    /** Every accessible source needs what a user has to be told. Older installations are completed. */
+    @Test
+    @Order(12)
+    void sourcesAreComplete() throws Exception {
+        String incomplete = """
+                SELECT count(*) FROM fimalib_static.tblDataSources s
+                JOIN fimalib_static.tblLicenceSources x ON x.pkfkDataSourceID = s.pkDataSourceID
+                JOIN fimalib_static.tblLicences l ON l.pkLicenceID = x.pkfkLicenceID
+                WHERE s.fldURL IS NULL OR s.fldTermsURL IS NULL OR s.fldTermsChecked IS NULL OR l.fldAttribution IS NULL""";
+        assertEquals(6, count("fimalib_static.tblLicenceSources"));
+        assertEquals(0L, database.number(incomplete));
+
+        database.rows("UPDATE fimalib_static.tblDataSources SET fldTermsURL = if(fldSourceName LIKE 'Euro%', 'own', NULL)");
+        new ReferenceData(database);
+        assertEquals(0L, database.number(incomplete));
+        assertEquals("own", text("SELECT fldTermsURL FROM fimalib_static.tblDataSources WHERE fldSourceName LIKE 'Euro%'"));
+    }
+
     /** Returns an auction as the API sends it. */
     private static String auction(String... values) {
         Map<String, String> fields = new java.util.TreeMap<>(Map.of("auction_date", "2026-08-25",

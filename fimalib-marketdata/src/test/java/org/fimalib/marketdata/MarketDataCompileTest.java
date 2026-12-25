@@ -30,6 +30,7 @@ import java.util.Map;
 import org.fimalib.script.Script;
 import org.fimalib.script.ScriptEngine;
 import org.fimalib.script.ScriptException;
+import org.fimalib.script.SourceReference;
 import org.fimalib.simulation.SimulationBlock;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -101,5 +102,9 @@ public class MarketDataCompileTest {
         results.put("total", 3.5);
         results.put("b", List.of(LocalDate.of(2026, 1, 2)));
         assertEquals("total: 3.5\na\tb\n1\t2026-01-02\n2\t\n", Main.format(results));
+
+        assertEquals("", Main.formatSources(List.of()));
+        assertEquals("\nSources of the data:\n- A, https://example.org/ (Source: A)\n- B\n", Main.formatSources(List.of(
+                new SourceReference("A", "https://example.org/", "Source: A"), new SourceReference("B", null, null))));
     }
 }

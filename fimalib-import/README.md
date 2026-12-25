@@ -67,7 +67,7 @@ Find the records that need attention:
 
 The first import creates the sources and their licences. Check them before the data is published:
 
-- **US Treasury, Finanzagentur:** Accessible for everybody, with the credit line in `tblLicences`.
+- **US Treasury, Finanzagentur:** Accessible for everybody, with the credit line in `tblLicences`. The Finanzagentur asks for a copy of publications that use its content.
 - **Curves:** Accessible for everybody, with the credit line. The Bundesbank permits storing and passing on for private and business use and the ECB free reuse, both only unaltered and with the source. The Treasury has no terms for its rates, but works of the US government have no copyright in the US.
 - **Bundesbank prices:** Not accessible for anybody until an administrator adds a group to `tblLicenceGroups`. The prices are determined at the Frankfurt Stock Exchange. The Bundesbank should confirm that they may be published.
 - **ISIN and CUSIP:** Stored to recognise the securities, but without a licence, so FiMaLib must not show or export them. The raw data contains them too. Their use has to be clarified first.
@@ -77,5 +77,6 @@ The first import creates the sources and their licences. Check them before the d
 - Not imported: strips, retail securities (Bundesschatzbriefe, Finanzierungsschätze, Tagesanleihe), bonds in US dollars, floating rate bonds and the joint bond with the federal states.
 - 95 German securities that matured before June 1999 fail, because the list has no coupon for them.
 - Bonds have the first interest payment only if the source provides it. For German bonds with a long first coupon it is taken from the accrued interest in the prices of the Bundesbank, so `bund-prices` completes it.
+- The first interest payment that is derived from the Bundesbank prices is stored in the row of the Finanzagentur. The database does not show that this one date comes from another source.
 - The base value of the index is missing for German inflation linked bonds.
 - Prices of US securities are auction prices only. The sources used here have no daily prices.

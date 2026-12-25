@@ -40,6 +40,7 @@ import org.fimalib.script.ScriptException;
 /**
  * The state of a curve on a date.
  * 
+ * @param sourceId the number of the source
  * @param kind zero, par etc.
  * @param compounding annual, semiannual, continuous or simple
  * @param interpolation svensson or linear
@@ -52,17 +53,17 @@ import org.fimalib.script.ScriptException;
  * 
  * @author Peter Werno
  */
-record CurveData(String name, String currency, String kind, String compounding, DaycountConvention daycount,
+record CurveData(long sourceId, String name, String currency, String kind, String compounding, DaycountConvention daycount,
         String interpolation, String extrapolation, LocalDate date, Map<String, Double> parameters,
         NavigableMap<Double, Double> points, Map<LocalDate, ZeroCurve> derived) {
     static final String ZERO = "zero";
     static final String PAR = "par";
 
-    CurveData(String name, String currency, String kind, String compounding, DaycountConvention daycount,
-            String interpolation, String extrapolation, LocalDate date, Map<String, Double> parameters,
-            NavigableMap<Double, Double> points) {
-        this(name, currency, kind, compounding, daycount, interpolation, extrapolation, date, parameters, points,
-                new HashMap<>());
+    CurveData(long sourceId, String name, String currency, String kind, String compounding,
+            DaycountConvention daycount, String interpolation, String extrapolation, LocalDate date,
+            Map<String, Double> parameters, NavigableMap<Double, Double> points) {
+        this(sourceId, name, currency, kind, compounding, daycount, interpolation, extrapolation, date, parameters,
+                points, new HashMap<>());
     }
 
     /** Returns the par rate for a term as it was published. */

@@ -33,6 +33,8 @@ import java.util.stream.Collectors;
 import org.fimalib.script.Script;
 import org.fimalib.script.ScriptEngine;
 import org.fimalib.script.ScriptException;
+import org.fimalib.script.ScriptResult;
+import org.fimalib.script.SourceReference;
 import org.fimalib.script.Type;
 import org.fimalib.simulation.SimulationBlock;
 import org.mariadb.jdbc.MariaDbDataSource;
@@ -62,7 +64,8 @@ public final class Main {
                 .add(new MarketDataBlock(database, Long.parseLong(environment("FIMALIB_USER_ID")))).build();
         try {
             Script script = engine.compile(Files.readAllBytes(Path.of(args[0])));
-            System.out.print(format(script.run(inputs(script, Arrays.asList(args).subList(1, args.length))).values()));
+            ScriptResult result = script.run(inputs(script, Arrays.asList(args).subList(1, args.length)));
+            System.out.print(format(result.values()) + formatSources(result.sources()));
         }
         catch (ScriptException ex) {
             System.err.println(ex.getMessage());
@@ -124,6 +127,14 @@ public final class Main {
         }
 
         return text.toString();
+    }
+
+    static String formatSources(List<SourceReference> sources) {
+        if (sources.isEmpty()) return "";
+
+        return "\nSources of the data:\n" + sources.stream().map(source -> "- " + source.name()
+                + (source.url() == null ? "" : ", " + source.url())
+                + (source.attribution() == null ? "" : " (" + source.attribution() + ")") + "\n").collect(Collectors.joining());
     }
 
     private static String environment(String name) {

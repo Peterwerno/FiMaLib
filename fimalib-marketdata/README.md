@@ -113,6 +113,17 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 - `knownAt` uses only prices, curves and reviews that were recorded up to this time. Without it, the start of the run counts. Pass it if a result has to be repeated later.
 - The terms of bonds, codes, conventions, definitions of curves, rankings and licences have no history. If they are changed, results can change.
 
+## Sources
+
+The result of a script names every source it got data from, each one once: `ScriptResult.sources()` in Java, a list at the end of the output on the command line. Whoever shows or passes on the results has to show the credit lines too.
+
+    Sources of the data:
+    - European Central Bank, ECB Data Portal, https://data.ecb.europa.eu/ (Source: ECB statistics)
+
+- Bonds, prices and curves count as soon as a command has returned them, even if the script does not use them in a result.
+- The credit line comes from the licence. If several licences cover a source, all their credit lines are named.
+- Finding an instrument by its code or name is not listed.
+
 ## Access
 
 - A script sees only sources with a licence that is valid today, covers the user and permits both `calculate` and `display`. Whoever passes results on has to check the rights to export and redistribute.
