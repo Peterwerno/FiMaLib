@@ -38,6 +38,19 @@ public enum Compounding {
         }
     },
 
+    /** Discount factor (1 + rate / 2) ^ (-2 * time) */
+    SEMIANNUAL {
+        @Override
+        public double getDiscountFactor(double rate, double time) {
+            return ANNUAL.getDiscountFactor(rate / 2.0, 2.0 * time);
+        }
+
+        @Override
+        public double getRate(double discountFactor, double time) {
+            return 2.0 * ANNUAL.getRate(discountFactor, 2.0 * time);
+        }
+    },
+
     /** Discount factor e ^ (-rate * time) */
     CONTINUOUS {
         @Override
