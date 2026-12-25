@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Compares the yield curves of US and German government securities for 1 to 10 years.
+  Both are zero rates in percent with annual compounding. Those of the US are derived
+  from the par rates of the US Treasury, the German ones are those of the Bundesbank.
+  Fails if one of the curves is missing on the trade date, for example on a holiday.
+-->
+<script xmlns="https://fimalib.org/ns/script/2" name="US and German yield curves">
+  <variable name="tradeDate" type="date" value="date('2026-12-23')" input="true"/>
+  <variable name="usCurveName" type="string" value="'US Treasury par curve'" input="true"/>
+  <variable name="bundCurveName" type="string" value="'German government zero curve, Bundesbank'" input="true"/>
+
+  <variable name="usCurve" type="int" value="0"/>
+  <variable name="bundCurve" type="int" value="0"/>
+  <variable name="us" type="double" value="0"/>
+  <variable name="bund" type="double" value="0"/>
+  <variable name="terms" type="int[]" value="[]"/>
+  <variable name="usRates" type="double[]" value="[]"/>
+  <variable name="bundRates" type="double[]" value="[]"/>
+  <variable name="differences" type="double[]" value="[]"/>
+
+  <marketdata tradeDate="tradeDate">
+    <instrument name="usCurveName" into="usCurve"/>
+    <instrument name="bundCurveName" into="bundCurve"/>
+    <for variable="years" start="1" end="10">
+      <zeroRate of="usCurve" term="years" compounding="'annual'" into="us"/>
+      <zeroRate of="bundCurve" term="years" compounding="'annual'" into="bund"/>
+
+      <append name="terms" value="years"/>
+      <append name="usRates" value="round(us * 1e5) / 1e3"/>
+      <append name="bundRates" value="round(bund * 1e5) / 1e3"/>
+      <!-- in basis points -->
+      <append name="differences" value="round((us - bund) * 1e5) / 10"/>
+    </for>
+  </marketdata>
+
+  <out name="tradeDate" value="tradeDate"/>
+  <out name="rates" value="'zero rates in percent, annual compounding'"/>
+  <out name="years" value="terms"/>
+  <out name="us" value="usRates"/>
+  <out name="bund" value="bundRates"/>
+  <out name="usMinusBundBp" value="differences"/>
+</script>
