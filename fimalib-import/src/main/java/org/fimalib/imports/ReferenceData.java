@@ -1,0 +1,210 @@
+/*
+ * Copyright (C) 2026 Peter Werno.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
+ * MA 02110-1301  USA
+ */
+package org.fimalib.imports;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Creates the sources, licences, countries, currencies and other rows that the
+ * imports refer to. Existing rows are left as they are, so that an administrator
+ * can change them.
+ */
+class ReferenceData {
+
+    /** The day on which the terms of use were read. */
+    private static final LocalDate TERMS_CHECKED = LocalDate.of(2026, 12, 25);
+
+    /** Numbers of tblInstrumentTypes, the same in every installation. */
+    static final int TYPE_COUNTRY = 2;
+    static final int TYPE_LEGAL_ENTITY = 3;
+    static final int TYPE_CURRENCY = 11;
+    static final int TYPE_RATE = 12;
+    static final int TYPE_BOND = 21;
+
+    /** Data sources. The last two decide on the use of the identifiers only. */
+    enum Provider {
+        TREASURY("U.S. Treasury Fiscal Data", "https://fiscaldata.treasury.gov/"),
+        FINANZAGENTUR("Bundesrepublik Deutschland - Finanzagentur GmbH", "https://www.deutsche-finanzagentur.de/"),
+        BUNDESBANK("Deutsche Bundesbank, prices of German government securities", "https://www.bundesbank.de/"),
+        ISIN("ISIN", null),
+        CUSIP("CUSIP", null);
+
+        final String title;
+        final String url;
+
+        Provider(String title, String url) {
+            this.title = title;
+            this.url = url;
+        }
+    }
+
+    private final Database database;
+    private final Map<Provider, Long> providers = new EnumMap<>(Provider.class);
+    private final Map<Provider, Long> codeTypes = new EnumMap<>(Provider.class);
+    private final Map<String, Long> instruments = new HashMap<>();
+    private final long userId;
+
+    ReferenceData(Database database) throws SQLException {
+        this.database = database;
+        for (Provider provider : Provider.values()) {
+            providers.put(provider, find("fimalib_static.tblDataSources", "pkDataSourceID",
+                    Row.of("fldSourceName", provider.title), Row.of("fldSourceKind", "public")
+                            .with("fldURL", provider.url).with("fldTermsChecked", TERMS_CHECKED)
+                            .with("fldActive", true)));
+        }
+        for (Provider provider : List.of(Provider.ISIN, Provider.CUSIP)) {
+            int length = provider == Provider.ISIN ? 12 : 9;
+            codeTypes.put(provider, find("fimalib_static.tblInstrumentCodeTypes", "pkInstrumentCodeTypeID",
+                    Row.of("fldInstrumentCodeTypeName", provider.title), Row.of("fldMinLength", length)
+                            .with("fldMaxLength", length).with("fkDataSourceID", providers.get(provider))));
+        }
+        createLicences();
+        createInstruments();
+        userId = find("fimalib_user.tblUsers", "pkUserID",
+                Row.of("fldUserKind", "technical").with("fldDisplayName", "FiMaLib import"),
+                Row.of("fldCreated", Import.now()));
+    }
+
+    long id(Provider provider) {
+        return providers.get(provider);
+    }
+
+    long codeType(Provider provider) {
+        return codeTypes.get(provider);
+    }
+
+    /** Returns the number of a country (DE, US), currency (EUR, DEM, USD), issuer or rate. */
+    long instrument(String key) {
+        return instruments.get(key);
+    }
+
+    long userId() {
+        return userId;
+    }
+
+    /** The same security gets the same UUID in every installation. */
+    static UUID uuid(String key) {
+        return UUID.nameUUIDFromBytes(("https://fimalib.org/" + key).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void createLicences() throws SQLException {
+        licence(Provider.TREASURY, "U.S. Treasury Fiscal Data, open data", true,
+                "Source: U.S. Department of the Treasury, Fiscal Data", null,
+                "display", "calculate", "export", "redistribute", "website");
+        licence(Provider.FINANZAGENTUR, "Finanzagentur, terms of the website", true,
+                "Quelle: Bundesrepublik Deutschland - Finanzagentur GmbH",
+                "Storing, copying and passing on is permitted. The information must not be altered.",
+                "display", "calculate", "export", "redistribute", "website");
+        // No group: nobody has access until an administrator adds one to tblLicenceGroups.
+        licence(Provider.BUNDESBANK, "Bundesbank reference prices, publication not confirmed", false,
+                "Quelle: Deutsche Bundesbank",
+                "The prices are determined at the Frankfurt Stock Exchange. Ask the Bundesbank before publishing them.",
+                "display", "calculate");
+        // ISIN and CUSIP have no licence on purpose: their use has not been clarified.
+    }
+
+    private void licence(Provider provider, String name, boolean allGroups, String attribution, String notes,
+            String... usages) throws SQLException {
+        String table = "fimalib_static.tblLicences";
+        if (database.row("SELECT pkLicenceID FROM " + table + " WHERE fldLicenceName = ?", name) != null) {
+            return;
+        }
+        long id = database.insert(table, Row.of("fldLicenceName", name).with("fldStartDate", TERMS_CHECKED)
+                .with("fldAllGroups", allGroups).with("fldDerivedRule", allGroups ? "free" : "internal")
+                .with("fldAttribution", attribution).with("fldEndAction", "block").with("fldNotes", notes));
+        database.insert("fimalib_static.tblLicenceSources",
+                Row.of("pkfkLicenceID", id).with("pkfkDataSourceID", id(provider)));
+        for (String usage : usages) {
+            database.insert("fimalib_static.tblLicenceUsages", Row.of("pkfkLicenceID", id).with("pkUsage", usage));
+        }
+    }
+
+    private void createInstruments() throws SQLException {
+        country("DE", "Germany");
+        country("US", "United States");
+        currency("EUR", "Euro", Row.of("fldValidFrom", LocalDate.of(1999, 1, 1)));
+        currency("USD", "US dollar", new Row());
+        currency("DEM", "Deutsche Mark", Row.of("fldValidTo", LocalDate.of(1998, 12, 31))
+                .with("fkSuccessorID", instrument("EUR"))
+                .with("fldSuccessorRate", new BigDecimal("0.511291881196"))); // 1 / 1.95583
+        issuer("Federal Republic of Germany", "DE", Provider.FINANZAGENTUR);
+        issuer("United States of America", "US", Provider.TREASURY);
+        rate("HICP excluding tobacco, euro area, unrevised", "inflation", "EUR", null, "index");
+        rate("CPI-U, U.S. city average, not seasonally adjusted", "inflation", "USD", null, "index");
+        rate("13-week Treasury bill, high rate at auction", "term", "USD", "3M", "rate");
+    }
+
+    private void country(String code, String name) throws SQLException {
+        create("country/" + code, code, TYPE_COUNTRY, name, "fimalib_static.tblCountries",
+                Row.of("fldISOCode", code));
+    }
+
+    private void currency(String code, String name, Row values) throws SQLException {
+        create("currency/" + code, code, TYPE_CURRENCY, name, "fimalib_static.tblCurrencies",
+                values.with("fldISOCode", code).with("fldDecimals", 2).with("fldSubunits", 100));
+    }
+
+    private void issuer(String name, String country, Provider provider) throws SQLException {
+        create("issuer/" + country, name, TYPE_LEGAL_ENTITY, name, "fimalib_static.tblLegalEntities",
+                Row.of("pkfkDataSourceID", id(provider)).with("fldEntityKind", "government")
+                        .with("fkCountryID", instrument(country))
+                        .with("fkEconomicCountryID", instrument(country)));
+    }
+
+    private void rate(String name, String kind, String currency, String tenor, String unit) throws SQLException {
+        create("rate/" + name, name, TYPE_RATE, name, "fimalib_static.tblReferenceRates",
+                Row.of("fldRateKind", kind).with("fkCurrencyID", instrument(currency))
+                        .with("fldTenor", tenor).with("fldUnit", unit));
+    }
+
+    private void create(String uuidKey, String key, int type, String name, String table, Row values)
+            throws SQLException {
+        UUID uuid = uuid(uuidKey);
+        Long id = database.number("SELECT pkInstrumentID FROM fimalib_static.tblInstruments WHERE fldUUID = ?", uuid);
+        if (id == null) {
+            id = database.insert("fimalib_static.tblInstruments", Row.of("fldUUID", uuid)
+                    .with("fkInstrumentTypeID", type).with("fldDescription", name)
+                    .with("fldOrigin", "local").with("fldStatus", "active"));
+            database.insert(table, values.with("pkfkInstrumentID", id));
+        }
+        instruments.put(key, id);
+    }
+
+    /** Returns the number of the row with the given key and creates the row if it does not exist. */
+    private long find(String table, String idColumn, Row key, Row values) throws SQLException {
+        String condition = String.join(" = ? AND ", key.keySet()) + " = ?";
+        Long id = database.number("SELECT min(" + idColumn + ") FROM " + table + " WHERE " + condition,
+                key.values().toArray());
+        if (id != null) {
+            return id;
+        }
+        Row row = new Row();
+        row.putAll(key);
+        row.putAll(values);
+        return database.insert(table, row);
+    }
+}

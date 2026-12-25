@@ -11,6 +11,7 @@ Financial Mathematics Library – the open source financial maths library and ma
 | `fimalib-script` | [XML based script language](fimalib-script/README.md) with formulas, variables, conditions and loops |
 | `fimalib-simulation` | Monte Carlo simulation as a building block of the script language |
 | `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB |
+| `fimalib-import` | [Import](fimalib-import/README.md) of German and US government bonds from official sources |
 | `FiMaLibDB` | Old database layer (NetBeans project), not part of the Maven build, to be replaced |
 
 The calculation modules must not depend on a database. Data access will be a separate module on top of them and of `fimalib-db`.
