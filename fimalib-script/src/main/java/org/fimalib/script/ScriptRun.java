@@ -22,8 +22,10 @@ import java.time.Duration;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
@@ -39,6 +41,7 @@ public final class ScriptRun {
     private final int parallelism;
     private final Map<String, Object> inputs;
     private final Map<String, Object> results = new LinkedHashMap<>();
+    private final Set<SourceReference> sources = new LinkedHashSet<>();
     private final AtomicLong operations = new AtomicLong();
     private final AtomicLong memory = new AtomicLong();
     private final long start = System.nanoTime();
@@ -145,6 +148,17 @@ public final class ScriptRun {
         return type.cast(resource);
     }
 
+    /**
+     * Adds a source to the result of this run. A building block calls this
+     * whenever a script gets data from it. Only commands outside of parallel
+     * parts may use it.
+     * 
+     * @param source (SourceReference) the source, repeated calls have no effect
+     */
+    public void addSource(SourceReference source) {
+        this.sources.add(source);
+    }
+
     int getMaxStringLength() {
         return this.limits.maxStringLength();
     }
@@ -167,7 +181,8 @@ public final class ScriptRun {
     }
 
     ScriptResult finish() {
-        return new ScriptResult(Collections.unmodifiableMap(this.results), this.operations.get());
+        return new ScriptResult(Collections.unmodifiableMap(this.results), this.operations.get(),
+                List.copyOf(this.sources));
     }
 
     void close() {

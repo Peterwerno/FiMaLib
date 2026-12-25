@@ -29,6 +29,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -42,6 +43,7 @@ import org.fimalib.db.BondReader;
 import org.fimalib.instrument.BondException;
 import org.fimalib.script.ScriptException;
 import org.fimalib.script.ScriptRun;
+import org.fimalib.script.SourceReference;
 
 /**
  * Reads market data for one run of a script. All commands of the run see the
@@ -120,7 +122,8 @@ final class MarketData implements AutoCloseable {
     private final LocalDateTime start = LocalDateTime.now(ZoneOffset.UTC);
     private final Connection connection;
     private final BondReader reader;
-    private final Set<Long> licensed;
+    /** The sources this user may use */
+    private final Map<Long, SourceReference> licensed;
     private final Map<Long, List<Source>> bondSources = cache();
     private final Map<BondKey, BondData> bonds = cache();
     private final Map<CurveKey, CurveData> curves = cache();
@@ -196,10 +199,12 @@ final class MarketData implements AutoCloseable {
      * The values of a script can be shown to the user, therefore the licence
      * must permit both, calculating and displaying. It has to be valid today.
      */
-    private Set<Long> readLicensedSources() throws SQLException {
+    private Map<Long, SourceReference> readLicensedSources() throws SQLException {
         LocalDate today = this.start.toLocalDate();
-        return new LinkedHashSet<>(this.query("""
-                SELECT s.pkfkDataSourceID
+        Map<Long, SourceReference> sources = new HashMap<>();
+        this.query("""
+                SELECT d.pkDataSourceID, d.fldSourceName, d.fldURL,
+                    group_concat(DISTINCT nullif(l.fldAttribution, '') ORDER BY l.pkLicenceID SEPARATOR '; ')
                 FROM fimalib_static.tblLicences l
                 JOIN fimalib_static.tblLicenceSources s ON s.pkfkLicenceID = l.pkLicenceID
                 JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = s.pkfkDataSourceID AND d.fldActive
@@ -209,21 +214,30 @@ final class MarketData implements AutoCloseable {
                   AND EXISTS (SELECT 1 FROM fimalib_user.tblUsers x WHERE x.pkUserID = ? AND x.fldDeleted IS NULL)
                   AND (l.fldAllGroups OR EXISTS (SELECT 1 FROM fimalib_static.tblLicenceGroups g
                       JOIN fimalib_user.tblUserGroups m ON m.pkfkGroupID = g.pkGroupID
-                      WHERE g.pkfkLicenceID = l.pkLicenceID AND m.pkfkUserID = ?))""",
-                row -> row.getLong(1), today, today, this.userId, this.userId));
+                      WHERE g.pkfkLicenceID = l.pkLicenceID AND m.pkfkUserID = ?))
+                GROUP BY d.pkDataSourceID, d.fldSourceName, d.fldURL""",
+                row -> sources.put(row.getLong(1), new SourceReference(row.getString(2), row.getString(3), row.getString(4))),
+                today, today, this.userId, this.userId);
+
+        return sources;
     }
 
     /**
      * Returns the sources this user may use, or fails if there are only others.
      */
     private List<Source> accessible(Collection<Source> sources) {
-        List<Source> result = sources.stream().filter(source -> this.licensed.contains(source.id)).toList();
+        List<Source> result = sources.stream().filter(source -> this.licensed.containsKey(source.id)).toList();
         if (result.isEmpty()) {
             throw new ScriptException("No access, the user has no valid licence for: "
                     + sources.stream().map(Source::name).distinct().collect(Collectors.joining("; ")));
         }
 
         return result;
+    }
+
+    /** The result of the script names every source it got data from. */
+    private void use(long source) {
+        this.run.addSource(this.licensed.get(source));
     }
 
     // ---- Instruments and bonds ----
@@ -256,10 +270,10 @@ final class MarketData implements AutoCloseable {
     List<Long> findBonds(String country, String currency, LocalDate maturityFrom, LocalDate maturityTo, String source) {
         if (this.licensed.isEmpty()) return List.of();
 
-        String sources = this.licensed.stream().map(String::valueOf).collect(Collectors.joining(","));
+        String sources = this.licensed.keySet().stream().map(String::valueOf).collect(Collectors.joining(","));
         LocalDate date = this.context.tradeDate;
-        return this.select("""
-                SELECT b.pkfkInstrumentID
+        List<BondKey> found = this.select("""
+                SELECT b.pkfkInstrumentID, b.pkfkDataSourceID
                 FROM fimalib_static.tblBonds b
                 JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = b.pkfkDataSourceID
                 JOIN fimalib_static.tblLegs l USING (pkfkInstrumentID, pkfkDataSourceID)
@@ -278,9 +292,12 @@ final class MarketData implements AutoCloseable {
                       WHERE e.pkfkInstrumentID = b.fkIssuerID AND k.fldISOCode = ?))
                 GROUP BY b.pkfkInstrumentID, b.pkfkDataSourceID
                 HAVING count(*) = 1 AND min(p.fldRateKind IN ('fixed', 'zero')) = 1
-                ORDER BY min(l.fldEndDate), b.pkfkInstrumentID""", row -> row.getLong(1),
+                ORDER BY min(l.fldEndDate), b.pkfkInstrumentID""", row -> new BondKey(row.getLong(1), row.getLong(2)),
                 date, date, maturityFrom, maturityFrom, maturityTo, maturityTo, currency, currency, source, source,
-                country, country).stream().distinct().toList();
+                country, country);
+        found.forEach(bond -> this.use(bond.sourceId));
+
+        return found.stream().map(BondKey::id).distinct().toList();
     }
 
     BondData readBond(long id, String sourceName) {
@@ -314,6 +331,7 @@ final class MarketData implements AutoCloseable {
             }
             this.bonds.put(key, bond);
         }
+        this.use(key.sourceId);
 
         return bond;
     }
@@ -367,7 +385,10 @@ final class MarketData implements AutoCloseable {
 
             LocalDate from = date.minusDays(maxAge == null ? rule.maxAge : maxAge);
             Map.Entry<LocalDate, Double> last = this.readValues(match, rule.minQuality, from, date).lastEntry();
-            if (last != null) return new Quote(last.getKey(), last.getValue());
+            if (last != null) {
+                this.use(match.source.id);
+                return new Quote(last.getKey(), last.getValue());
+            }
         }
 
         throw new ScriptException("Instrument " + instrument + " has no " + filter.measure() + " for " + date);
@@ -386,8 +407,10 @@ final class MarketData implements AutoCloseable {
             Series match = this.match(series, rule);
             if (match == null) continue;
 
+            int before = values.size();
             this.readValues(match, rule.minQuality, from, to == null ? this.context.tradeDate : to)
                     .forEach(values::putIfAbsent);
+            if (values.size() > before) this.use(match.source.id);
         }
 
         return values.entrySet().stream().map(entry -> new Quote(entry.getKey(), entry.getValue())).toList();
@@ -496,6 +519,7 @@ final class MarketData implements AutoCloseable {
             curve = this.loadCurve(filter);
             this.curves.put(key, curve);
         }
+        this.use(curve.sourceId());
 
         return curve;
     }
@@ -540,7 +564,7 @@ final class MarketData implements AutoCloseable {
                 WHERE pkfkSnapshotID = ? AND pkPointKind = ? AND pkSecondAxis = 0""",
                 row -> points.put(row.getDouble(1), row.getDouble(2)), snapshot.id, curve.kind);
         try {
-            return new CurveData(curve.name, curve.currency == null ? "" : curve.currency, curve.kind, curve.compounding,
+            return new CurveData(source, curve.name, curve.currency == null ? "" : curve.currency, curve.kind, curve.compounding,
                     this.reader.readDaycount(curve.daycount), curve.interpolation, curve.extrapolation, snapshot.date,
                     parameters, points);
         }
