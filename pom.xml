@@ -23,6 +23,7 @@
     <modules>
         <module>fimalib-calc</module>
         <module>fimalib-instrument</module>
+        <module>fimalib-db</module>
     </modules>
 
     <properties>
