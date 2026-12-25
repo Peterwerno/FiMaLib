@@ -20,9 +20,9 @@ package org.fimalib.script;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +48,7 @@ public final class ScriptCompiler {
     private Map<String, BuildingBlock.StatementCompiler> statements;
     private final Deque<Map<String, Variable>> scopes = new ArrayDeque<>();
     private final Map<String, ScriptFunction> functions = new HashMap<>();
-    private final Set<String> inputs = new HashSet<>();
+    private final Map<String, Type> inputs = new LinkedHashMap<>();
     private final Map<String, Procedure> procedures = new HashMap<>();
     private String currentDefinition;
     private Map<String, Variable> hiddenScope;
@@ -68,7 +68,7 @@ public final class ScriptCompiler {
 
     Script compile(ScriptElement root, int parallelism) {
         Statement[] program = this.compileAll(root.getChildren());
-        return new Script(root.getAttribute("name"), program, this.slots, Set.copyOf(this.inputs), this.limits, parallelism);
+        return new Script(root.getAttribute("name"), program, this.slots, Collections.unmodifiableMap(this.inputs), this.limits, parallelism);
     }
 
     /**
@@ -127,6 +127,25 @@ public final class ScriptCompiler {
         finally {
             this.region--;
             this.parallel = parallelBefore;
+            this.statements = before;
+        }
+    }
+
+    /**
+     * Compiles a part of the script in which additional commands are allowed,
+     * for example inside of an element that provides what they need.
+     * 
+     * @param additional the additional commands by the name of their element
+     * @param task compiles the part
+     */
+    public <T> T withStatements(Map<String, BuildingBlock.StatementCompiler> additional, Supplier<T> task) {
+        Map<String, BuildingBlock.StatementCompiler> before = this.statements;
+        this.statements = new HashMap<>(before);
+        this.statements.putAll(additional);
+        try {
+            return task.get();
+        }
+        finally {
             this.statements = before;
         }
     }
@@ -220,6 +239,25 @@ public final class ScriptCompiler {
     }
 
     /**
+     * Finds the variable named in an attribute, in which a command stores a result.
+     * 
+     * @param element (ScriptElement) the element
+     * @param attribute (String) the name of the attribute
+     * @param type (Type) the type of the result
+     * @return the variable or null if the attribute is missing
+     */
+    public Variable target(ScriptElement element, String attribute, Type type) {
+        String name = element.getAttribute(attribute);
+        if (name == null) return null;
+
+        return this.located(element, () -> {
+            Variable variable = this.resolveWritable(name);
+            if (!variable.getType().accepts(type)) throw new ScriptException("Variable " + name + " must be " + type);
+            return variable;
+        });
+    }
+
+    /**
      * Translates the formula in an attribute.
      * 
      * @param element (ScriptElement) the element
@@ -247,9 +285,9 @@ public final class ScriptCompiler {
         return formula;
     }
 
-    void declareInput(String name) {
+    void declareInput(String name, Type type) {
         if (this.scopes.size() > 1) throw new ScriptException("Inputs must be defined at the top of the script");
-        this.inputs.add(name);
+        this.inputs.put(name, type);
     }
 
     void defineFunction(ScriptElement element) {

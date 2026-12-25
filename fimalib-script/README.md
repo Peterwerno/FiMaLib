@@ -106,8 +106,12 @@ The first three can be mixed. During a step all formulas see the old states, so 
 
 Inside `timestep` a script can calculate and define its own variables, but not change variables from outside. It can call procedures that only calculate. Results are the same for each run with the same seed, whatever the number of threads.
 
+## Market data
+
+The building block for bonds and prices from the FiMaLib database is described in [fimalib-marketdata](../fimalib-marketdata/README.md).
+
 ## Limits
 
-Each run has limits for calculation steps, time and memory (`ScriptLimits`). A script that exceeds them ends with a `ScriptLimitException`. Scripts cannot access files, the network or Java classes, and XML document type definitions are rejected.
+Each run has limits for calculation steps, time and memory (`ScriptLimits`). A script that exceeds them ends with a `ScriptLimitException`. Scripts cannot access files, the network or Java classes, and a database only through a building block that the operator adds. XML document type definitions are rejected.
 
 Memory limits cover strings, lists and simulation results. They are estimates and do not cover the whole Java process. A public service should run scripts in a separate process as well.

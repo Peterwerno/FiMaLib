@@ -1,0 +1,382 @@
+/*
+ * Copyright (C) 2026 Peter Werno.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
+ * MA 02110-1301  USA
+ */
+package org.fimalib.marketdata;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.Currency;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.sql.DataSource;
+import org.fimalib.calc.cal.daycount.DAct_Act_ICMA;
+import org.fimalib.instrument.FixedRateBond;
+import org.fimalib.script.BuildingBlock;
+import org.fimalib.script.Frame;
+import org.fimalib.script.ScriptEngine;
+import org.fimalib.script.ScriptException;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.function.Executable;
+import org.mariadb.jdbc.MariaDbDataSource;
+
+/**
+ * Runs scripts with invented data on a real MariaDB server, see README.md of
+ * fimalib-db for the setup.
+ * 
+ * @author Peter Werno
+ */
+@EnabledIfEnvironmentVariable(named = "FIMALIB_TEST_DB_URL", matches = ".+")
+public class MarketDataTest {
+    private static final double EPSILON = 1e-12;
+
+    private static Connection connection;
+    private static boolean installed;
+    private static DataSource database;
+
+    @BeforeAll
+    public static void install() throws Exception {
+        database = new MariaDbDataSource(System.getenv("FIMALIB_TEST_DB_URL"));
+        connection = DriverManager.getConnection(System.getenv("FIMALIB_TEST_DB_URL"));
+        // Never touch an existing installation: only what this test creates is dropped later
+        assertEquals(0, count("information_schema.schemata WHERE schema_name LIKE 'fimalib%'"),
+                "The test server already has a FiMaLib database");
+        installed = true;
+        for (String name : List.of("db/schema-1.0.0", "db/schema-1.1.0", "db/schema-1.2.0", "marketdata/sample")) {
+            try (InputStream in = MarketDataTest.class.getResourceAsStream("/org/fimalib/" + name + ".sql")) {
+                String script = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("(?m)^--.*$", "");
+                for (String sql : script.split(";\\s*(\\n|$)")) {
+                    if (!sql.isBlank()) execute(sql);
+                }
+            }
+        }
+    }
+
+    @AfterAll
+    public static void remove() throws SQLException {
+        if (connection == null) return;
+
+        try (Connection closing = connection) {
+            if (installed) {
+                execute("SET FOREIGN_KEY_CHECKS = 0");
+                for (String name : List.of("raw", "static", "data", "user")) execute("DROP DATABASE IF EXISTS fimalib_" + name);
+            }
+        }
+    }
+
+    private static void execute(String sql) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
+    private static int count(String from) throws SQLException {
+        try (Statement statement = connection.createStatement();
+                ResultSet result = statement.executeQuery("SELECT count(*) FROM " + from)) {
+            result.next();
+            return result.getInt(1);
+        }
+    }
+
+    // ---- Prices ----
+
+    @Test
+    public void testParallelSeries() {
+        assertEquals(95.5, quote("2026-12-21", "source='`Public`' closing='`COB_EU`'"));
+        assertEquals(95.1, quote("2026-12-21", "source='`Public`' closing='`COB_US`'"));
+        assertEquals(95.2, quote("2026-12-21", "priceType='`mid`'"));
+        assertEquals(97.6, quote("2026-12-21", "quotation='`dirtyPercent`'"));
+        assertEquals(0.0315, quote("2026-12-21", "measure='`yield`'"));
+        assertFails("the choice must be unique: Public, reference, COB_EU; Public, reference, COB_US",
+                () -> quote("2026-12-21", "source='`Public`'"));
+        assertFails("no time series close that matches", () -> quote("2026-12-21", "source='`Unknown`'"));
+        assertFails("no time series close that matches", () -> quote("2026-12-21", "venue='`XFRA`'"));
+        assertFails("no time series close that matches", () -> quote("2026-12-21", "frequency='`monthly`'"));
+    }
+
+    /** Correction on 22 December at 9:00 UTC. */
+    @Test
+    public void testKnownAt() {
+        String filter = "source='`Public`' closing='`COB_EU`'";
+        assertEquals(95.0, quote(1, "2026-12-21", "2026-12-22T08:00:00Z", filter));
+        assertEquals(95.0, quote(1, "2026-12-21", "2026-12-22T09:30:00+01:00", filter));
+        assertEquals(95.5, quote(1, "2026-12-21", "2026-12-22T10:00:00Z", filter));
+        assertFails("has no close for 2026-12-21", () -> quote(1, "2026-12-21", "2026-12-21T12:00:00Z", filter));
+        assertFails("a time with its zone", () -> quote(1, "2026-12-21", "2026-12-21", filter));
+    }
+
+    /** The correction of 24 December came after the review, so gold keeps the reviewed value. */
+    @Test
+    public void testQuality() {
+        String filter = "source='`Public`' closing='`COB_EU`' quality=";
+        assertEquals(96.5, quote("2026-12-22", filter + "'`silver`'"));
+        assertEquals(96.0, quote("2026-12-22", filter + "'`gold`'"));
+        assertFails("has no close", () -> quote(1, "2026-12-22", "2026-12-23T19:00:00Z", filter + "'`gold`'"));
+        assertFails("Quality must be", () -> quote("2026-12-22", filter + "'`bronze`'"));
+    }
+
+    @Test
+    public void testWithdrawnValue() {
+        String filter = "source='`Public`' closing='`COB_EU`'";
+        assertEquals(97.0, quote(1, "2026-12-23", "2026-12-23T21:00:00Z", filter));
+        assertFails("has no close", () -> quote("2026-12-23", filter));
+        assertFails("has no close", () -> quote("2026-12-23", filter + " quality='`gold`'"));
+        assertEquals(96.5, quote("2026-12-23", filter + " maxAge='1'"));
+    }
+
+    @Test
+    public void testMaxAge() {
+        String filter = "source='`Public`' closing='`COB_EU`'";
+        assertFails("has no close", () -> quote("2026-12-20", filter + " maxAge='1'"));
+        Map<String, Object> values = run(1, "2026-12-20", null, "<variable name='x' type='double' value='0'/>"
+                + "<quote of='10' " + filter + " maxAge='2' into='x' date='d'/><out name='d' value='d'/>");
+        assertEquals(LocalDate.of(2026, 12, 18), values.get("d"));
+        assertFails("maxAge must be", () -> quote("2026-12-20", filter + " maxAge='-1'"));
+    }
+
+    /** House: vendor first, then gold of the public source up to three days old. */
+    @Test
+    public void testSelection() {
+        assertEquals(95.2, quote("2026-12-21", "selection='`House`'"));
+        assertEquals(96.0, quote("2026-12-22", "selection='`House`'"));
+        assertEquals(96.0, quote("2026-12-24", "selection='`House`'"));
+        assertFails("has no close", () -> quote("2026-12-24", "selection='`House`' maxAge='0'"));
+        assertEquals(95.2, quote("2026-12-21", "selection='`Trading`'"));
+        assertFails("No selection Trading", () -> quote(2, "2026-12-21", null, "selection='`Trading`'"));
+        assertFails("the choice must be unique", () -> quote("2026-12-21", "selection='`Unclear`'"));
+    }
+
+    @Test
+    public void testHistory() {
+        String command = "<variable name='ds' type='date[]' value='[]'/><variable name='vs' type='double[]' value='[]'/>"
+                + "<quotes of='10' from='date(`2026-12-01`)' %s dates='ds' values='vs'/><out name='d' value='ds'/><out name='v' value='vs'/>";
+        Map<String, Object> values = run(1, "2026-12-23", null, command.formatted("source='`Public`' closing='`COB_EU`'"));
+        assertEquals(List.of(94.0, 95.5, 96.5), values.get("v"));
+        assertEquals(List.of(LocalDate.of(2026, 12, 18), LocalDate.of(2026, 12, 21), LocalDate.of(2026, 12, 22)), values.get("d"));
+
+        // Vendor on the 21st, gold of the public source on the other days
+        values = run(1, "2026-12-23", null, command.formatted("selection='`House`'"));
+        assertEquals(List.of(94.0, 95.2, 96.0), values.get("v"));
+
+        values = run(1, "2026-12-23", null, command.formatted("to='date(`2026-12-18`)' source='`Public`' closing='`COB_EU`'"));
+        assertEquals(List.of(94.0), values.get("v"));
+    }
+
+    // ---- Licences ----
+
+    @Test
+    public void testLicences() {
+        assertFails("no valid licence for: Vendor", () -> quote(2, "2026-12-21", null, "priceType='`mid`' source='`Vendor`'"));
+        assertFails("no valid licence for: Expired", () -> quote("2026-12-21", "source='`Expired`'"));
+        assertFails("no valid licence for: Display only", () -> quote("2026-12-21", "source='`Display only`'"));
+        assertFails("no valid licence", () -> quote(3, "2026-12-21", null, "source='`Public`'"));
+        assertFails("no valid licence", () -> quote(99, "2026-12-21", null, "source='`Public`'"));
+        assertFails("no valid licence for: Vendor", () -> run(2, "2026-12-21", null, "<bond of='14' maturity='d'/>"));
+        // The ranking skips sources without a licence
+        assertEquals(96.0, quote(2, "2026-12-22", null, "selection='`House`'"));
+    }
+
+    // ---- Instruments and bonds ----
+
+    @Test
+    public void testFindInstrument() {
+        String command = "<variable name='i' type='int' value='0'/><instrument %s into='i'/><out name='i' value='i'/>";
+        assertEquals(10L, run(1, "2026-12-21", null, command.formatted("code='`B10`'")).get("i"));
+        assertEquals(4L, run(1, "2026-12-21", null, command.formatted("name='`Overnight rate`'")).get("i"));
+        assertEquals(11L, run(1, "2026-06-30", null, command.formatted("code='`MOVED`'")).get("i"));
+        assertEquals(13L, run(1, "2026-07-01", null, command.formatted("code='`MOVED`'")).get("i"));
+        assertFails("No instrument", () -> run(1, "2026-12-21", null, command.formatted("code='`B10%`'")));
+        assertFails("More than one", () -> run(1, "2026-12-21", null, command.formatted("name='`Two descriptions`'")));
+    }
+
+    /** The callable bond is missing, because it cannot be valued. */
+    @Test
+    public void testFindBonds() {
+        assertEquals(List.of(11L, 13L, 14L, 10L), bonds(1, "2026-12-21", ""));
+        assertEquals(List.of(11L, 13L, 10L), bonds(2, "2026-12-21", "country='`DE`' currency='`EUR`'"));
+        assertEquals(List.of(), bonds(1, "2026-12-21", "country='`US`'"));
+        assertEquals(List.of(), bonds(1, "2026-12-21", "currency='`USD`'"));
+        assertEquals(List.of(13L, 14L), bonds(1, "2026-12-21", "source='`Vendor`'"));
+        assertEquals(List.of(13L, 14L), bonds(1, "2026-12-21", "maturityFrom='date(`2030-02-15`)' maturityTo='date(`2031-02-15`)'"));
+        assertEquals(List.of(13L, 14L, 10L), bonds(1, "2027-03-17", ""));
+        assertEquals(List.of(13L, 14L, 10L), bonds(1, "2026-03-17", ""));
+        assertEquals(List.of(), bonds(3, "2026-12-21", ""));
+    }
+
+    @Test
+    public void testBondTerms() {
+        String command = "<variable name='n' type='string' value='``'/><variable name='u' type='string' value='``'/>"
+                + "<variable name='c' type='double' value='-1'/><variable name='m' type='date' value='d'/>"
+                + "<bond of='%d' name='n' currency='u' coupon='c' start='d' maturity='m'/>"
+                + "<out name='all' value='[n, u]'/><out name='c' value='c'/><out name='dates' value='[d, m]'/>";
+        assertEquals(Map.of("all", List.of("Bond 2035", "EUR"), "c", 0.025, "dates",
+                List.of(LocalDate.of(2025, 2, 15), LocalDate.of(2035, 2, 15))), run(1, "2026-12-21", null, command.formatted(10)));
+        assertEquals(Map.of("all", List.of("Bill 2027", "EUR"), "c", 0.0, "dates",
+                List.of(LocalDate.of(2026, 3, 18), LocalDate.of(2027, 3, 17))), run(1, "2026-12-21", null, command.formatted(11)));
+        assertFails("Callable: ", () -> run(1, "2026-12-21", null, command.formatted(12)));
+        assertFails("is unknown", () -> run(1, "2026-12-21", null, command.formatted(4)));
+    }
+
+    /** The ranking changes on 23 December. */
+    @Test
+    public void testSourceOfTerms() {
+        String command = "<variable name='c' type='double' value='0'/><bond of='13' %s coupon='c'/><out name='c' value='c'/>";
+        assertEquals(0.01, run(1, "2026-12-22", null, command.formatted("")).get("c"));
+        assertEquals(0.02, run(1, "2026-12-23", null, command.formatted("")).get("c"));
+        assertEquals(0.01, run(1, "2026-12-23", null, command.formatted("source='`Public`'")).get("c"));
+        assertEquals(0.01, run(2, "2026-12-23", null, command.formatted("")).get("c"));
+        assertFails("Several sources describe bond 13", () -> run(1, "2025-12-31", null, command.formatted("")));
+    }
+
+    /** Settlement in T+2, from 11 October 2027 in T+1. */
+    @Test
+    public void testYieldAndPrice() throws Exception {
+        String command = "<variable name='y' type='double' value='0'/><variable name='p' type='double' value='0'/>"
+                + "<variable name='a' type='double' value='0'/><variable name='s' type='date' value='d'/>"
+                + "<bondYield of='10' price='95.5' into='y' settlement='s' accrued='a'/><bondPrice of='10' yield='y' into='p'/>"
+                + "<out name='y' value='y'/><out name='p' value='p'/><out name='a' value='a'/><out name='s' value='s'/>";
+        FixedRateBond bond = new FixedRateBond(Currency.getInstance("EUR"), LocalDate.of(2025, 2, 15),
+                LocalDate.of(2035, 2, 15), 0.025, 1, new DAct_Act_ICMA());
+
+        Map<String, Object> values = run(1, "2026-12-23", null, command);
+        LocalDate settlement = LocalDate.of(2026, 12, 28);
+        assertEquals(settlement, values.get("s"));
+        assertEquals(bond.getYield(settlement, 95.5), (double) values.get("y"), EPSILON);
+        assertEquals(bond.getAccruedInterest(settlement), (double) values.get("a"), EPSILON);
+        assertEquals(95.5, (double) values.get("p"), 1e-9);
+
+        assertEquals(LocalDate.of(2027, 10, 12), run(1, "2027-10-11", null, command).get("s"));
+        assertFails("Bond 2035: ", () -> run(1, "2035-02-15", null, command));
+    }
+
+    // ---- Connection ----
+
+    @Test
+    public void testNestedContext() {
+        Map<String, Object> values = run(1, "2026-12-21", null, "<variable name='x' type='double' value='0'/>"
+                + "<marketdata tradeDate='d + 1'><quote of='10' source='`Public`' closing='`COB_EU`' into='x'/><out name='inner' value='x'/></marketdata>"
+                + "<quote of='10' source='`Public`' closing='`COB_US`' into='x'/><out name='outer' value='x'/>");
+        assertEquals(Map.of("inner", 96.5, "outer", 95.1), values);
+    }
+
+    /** The database itself rejects changes, and the connection is closed after an error, too. */
+    @Test
+    public void testReadOnlyAndClosed() throws Exception {
+        AtomicReference<Connection> used = new AtomicReference<>();
+        DataSource observed = (DataSource) Proxy.newProxyInstance(MarketDataTest.class.getClassLoader(),
+                new Class<?>[] {DataSource.class}, (proxy, method, arguments) -> {
+                    used.set(database.getConnection());
+                    return used.get();
+                });
+        AtomicReference<SQLException> rejected = new AtomicReference<>();
+        BuildingBlock write = new BuildingBlock() {
+            @Override
+            public String getSchema() {
+                return "<xs:element name='write' substitutionGroup='statement'><xs:complexType/></xs:element>";
+            }
+
+            @Override
+            public Map<String, StatementCompiler> getStatements() {
+                return Map.of("write", (element, compiler) -> new org.fimalib.script.Statement(element) {
+                    @Override
+                    protected void execute(Frame frame) {
+                        try (Statement statement = used.get().createStatement()) {
+                            statement.execute("INSERT INTO fimalib_user.tblGroups (fldGroupName) VALUES ('x')");
+                        }
+                        catch (SQLException ex) {
+                            rejected.set(ex);
+                        }
+                    }
+                });
+            }
+        };
+        ScriptEngine engine = ScriptEngine.builder().add(new MarketDataBlock(observed, 1)).add(write).build();
+        assertThrows(ScriptException.class, () -> engine.compile("<script xmlns='https://fimalib.org/ns/script/2'>"
+                + "<marketdata tradeDate='date(&apos;2026-12-21&apos;)'><write/><throw message='&apos;x&apos;'/></marketdata></script>").run());
+        assertTrue(rejected.get().getMessage().contains("READ ONLY"), String.valueOf(rejected.get()));
+        assertTrue(used.get().isClosed());
+        assertEquals(1, count("fimalib_user.tblGroups"));
+    }
+
+    @Test
+    public void testExample() throws IOException, SQLException {
+        execute("UPDATE fimalib_data.tblSeries SET fldFrequency = 'monthly' WHERE pkSeriesID = 2");
+        try {
+            Map<String, Object> values = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                    .compile(Files.readAllBytes(Path.of("examples/bund-yields.xml")))
+                    .run(Map.of("tradeDate", LocalDate.of(2026, 12, 21))).values();
+            assertEquals(List.of("Bond 2035"), values.get("name"));
+            assertEquals(List.of(95.5), values.get("price"));
+            assertEquals(3L, values.get("withoutResult"));
+        }
+        finally {
+            execute("UPDATE fimalib_data.tblSeries SET fldFrequency = 'daily' WHERE pkSeriesID = 2");
+        }
+    }
+
+    // ---- Helpers ----
+
+    private static double quote(String tradeDate, String filter) {
+        return quote(1, tradeDate, null, filter);
+    }
+
+    private static double quote(long user, String tradeDate, String knownAt, String filter) {
+        return (double) run(user, tradeDate, knownAt, "<variable name='x' type='double' value='0'/>"
+                + "<quote of='10' " + filter + " into='x'/><out name='x' value='x'/>").get("x");
+    }
+
+    private static List<?> bonds(long user, String tradeDate, String filter) {
+        return (List<?>) run(user, tradeDate, null, "<variable name='b' type='int[]' value='[]'/><bonds " + filter
+                + " into='b'/><out name='b' value='b'/>").get("b");
+    }
+
+    /**
+     * Runs commands inside of marketdata. The trade date is also in the
+     * variable d, and ` stands for the quotes of a string.
+     */
+    private static Map<String, Object> run(long user, String tradeDate, String knownAt, String commands) {
+        String script = "<script xmlns='https://fimalib.org/ns/script/2'><variable name='d' type='date' value='date(`" + tradeDate
+                + "`)'/><marketdata tradeDate='d'" + (knownAt == null ? "" : " knownAt='`" + knownAt + "`'") + ">" + commands
+                + "</marketdata></script>";
+        return ScriptEngine.builder().add(new MarketDataBlock(database, user)).build()
+                .compile(script.replace("`", "&apos;")).run().values();
+    }
+
+    private static void assertFails(String message, Executable task) {
+        ScriptException ex = assertThrows(ScriptException.class, task);
+        assertTrue(ex.getMessage().contains(message), ex.getMessage());
+    }
+}

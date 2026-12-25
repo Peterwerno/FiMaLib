@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Yields of all German government securities on a trade date, compared with those of the Bundesbank -->
+<script xmlns="https://fimalib.org/ns/script/2" name="Bund yields">
+  <variable name="tradeDate" type="date" value="date('2026-12-23')" input="true"/>
+
+  <variable name="ids" type="int[]" value="[]"/>
+  <variable name="names" type="string[]" value="[]"/>
+  <variable name="settlements" type="date[]" value="[]"/>
+  <variable name="prices" type="double[]" value="[]"/>
+  <variable name="yields" type="double[]" value="[]"/>
+  <variable name="differences" type="double[]" value="[]"/>
+  <variable name="withoutResult" type="int" value="0"/>
+
+  <marketdata tradeDate="tradeDate">
+    <bonds country="'DE'" currency="'EUR'" into="ids"/>
+    <foreach variable="id" in="ids">
+      <variable name="name" type="string" value="''"/>
+      <variable name="settlement" type="date" value="tradeDate"/>
+      <variable name="price" type="double" value="0"/>
+      <variable name="yield" type="double" value="0"/>
+      <variable name="published" type="double" value="0"/>
+      <try>
+        <quote of="id" priceType="'reference'" into="price"/>
+        <quote of="id" priceType="'reference'" measure="'yield'" into="published"/>
+        <bond of="id" name="name"/>
+        <bondYield of="id" price="price" into="yield" settlement="settlement"/>
+
+        <append name="names" value="name"/>
+        <append name="settlements" value="settlement"/>
+        <append name="prices" value="price"/>
+        <append name="yields" value="round(yield * 1e6) / 1e4"/>
+        <!-- in basis points -->
+        <append name="differences" value="round((yield - published) * 1e6) / 100"/>
+        <catch>
+          <assign name="withoutResult" value="withoutResult + 1"/>
+        </catch>
+      </try>
+    </foreach>
+  </marketdata>
+
+  <out name="tradeDate" value="tradeDate"/>
+  <out name="withoutResult" value="withoutResult"/>
+  <out name="name" value="names"/>
+  <out name="settlement" value="settlements"/>
+  <out name="price" value="prices"/>
+  <out name="yieldPercent" value="yields"/>
+  <out name="differenceBp" value="differences"/>
+</script>

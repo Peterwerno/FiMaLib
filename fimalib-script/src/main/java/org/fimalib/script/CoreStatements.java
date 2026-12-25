@@ -69,7 +69,7 @@ final class CoreStatements {
             };
         }
 
-        compiler.declareInput(name);
+        compiler.declareInput(name, type);
         return new Statement(element, value) {
             @Override
             protected void execute(Frame frame) {
@@ -80,7 +80,7 @@ final class CoreStatements {
         };
     }
 
-    private static void setInput(Frame frame, Variable variable, Object value) {
+    static void setInput(Frame frame, Variable variable, Object value) {
         Type type = variable.getType();
         if (type.isList() && value instanceof List<?> list) {
             Type element = type.getElementType();
@@ -117,7 +117,7 @@ final class CoreStatements {
     }
 
     private static ScriptException invalidInput(Variable variable, Type type, Object value) {
-        return new ScriptException("Input " + variable.getName() + " must be " + type
+        return new ScriptException("Value of " + variable.getName() + " must be " + type
                 + ", but is " + (value == null ? "null" : value.getClass().getSimpleName()));
     }
 
