@@ -90,7 +90,7 @@ public class BondReader {
                 Calendar calendar = calendarId == null ? null : readCalendar(calendarId);
                 adapted.replaceAll((start, rule) -> new MarketRule(days == null ? rule.getSettlementDays() : days,
                         calendar == null ? rule.getSettlementCalendar() : calendar, rule.getYieldMethod(),
-                        rule.getDaycountConvention(), rule.getFrequency()));
+                        rule.getAuctionYieldMethod(), rule.getDaycountConvention(), rule.getFrequency()));
             }
             return new MarketConvention(result.getString("fldConventionCode"), adapted);
         }
@@ -171,9 +171,11 @@ public class BondReader {
                 ResultSet result = statement.executeQuery()) {
             while (result.next()) {
                 Calendar calendar = readCalendar(result.getLong("fkSettlementCalendarID"));
+                YieldMethod yieldMethod = YieldMethod.ofCode(result.getString("fldYieldMethod"));
+                String auctionCode = result.getString("fldAuctionYieldMethod");
                 known.put(result.getObject("pkStartDate", LocalDate.class),
                         new MarketRule(result.getInt("fldSettlementDays"), calendar,
-                                YieldMethod.ofCode(result.getString("fldYieldMethod")),
+                                yieldMethod, auctionCode == null ? yieldMethod : YieldMethod.ofCode(auctionCode),
                                 readDaycount(result.getString("fldDaycount")).forCalendar(calendar),
                                 result.getInt("fldFrequency")));
             }

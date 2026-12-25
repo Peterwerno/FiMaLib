@@ -36,6 +36,13 @@ public enum YieldMethod {
      */
     SIMPLE_LAST_PERIOD("simpleLastPeriod"),
 
+    /**
+     * Bonds: like COMPOUNDED, but with simple interest from settlement to the
+     * next coupon date. The US Treasury calculates the price of notes and bonds
+     * from the yield of the auction like this (31 CFR 356, appendix B).
+     */
+    SIMPLE_FIRST_PERIOD("simpleFirstPeriod"),
+
     /** Bills: simple interest on the price, e.g. German Bubills (Act/360). */
     MONEY_MARKET("moneyMarket"),
 

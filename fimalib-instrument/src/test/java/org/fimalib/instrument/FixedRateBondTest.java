@@ -221,6 +221,42 @@ public class FixedRateBondTest {
         assertThrows(BondException.class, () -> bond.getYield(last, 99.0, YieldMethod.MONEY_MARKET));
     }
 
+    /** Results of auctions published by the US Treasury. */
+    @Test
+    public void testAuctionsOfUsTreasury() throws Exception {
+        Object[][] auctions = {
+            // Interest start, maturity, coupon, payment, highest yield, price
+            {"2026-08-15", "2036-08-15", 4.625, "2026-10-15", 5.300, 94.864261},
+            {"2023-08-15", "2053-08-15", 4.125, "2023-09-15", 4.345, 96.329971},
+            {"2023-05-15", "2033-05-15", 3.375, "2023-07-17", 3.857, 96.080353},
+            {"2026-06-30", "2031-06-30", 4.125, "2026-06-30", 4.200, 99.664909}
+        };
+
+        for(Object[] auction : auctions) {
+            LocalDate maturity = date((String)auction[1]);
+            FixedRateBond bond = new FixedRateBond(USD, date((String)auction[0]), maturity, (double)auction[2] / 100.0, 2, new DAct_Act_ICMA(), maturity.getDayOfMonth() == maturity.lengthOfMonth());
+            LocalDate payment = date((String)auction[3]);
+            double yield = (double)auction[4] / 100.0;
+
+            assertEquals((double)auction[5], bond.getCleanPrice(payment, yield, YieldMethod.SIMPLE_FIRST_PERIOD), 1e-6);
+            assertEquals(yield, bond.getYield(payment, (double)auction[5], YieldMethod.SIMPLE_FIRST_PERIOD), 1e-8);
+        }
+    }
+
+    @Test
+    public void testSimpleInterestInFirstPeriod() throws Exception {
+        FixedRateBond bond = new FixedRateBond(USD, date("2020-02-15"), date("2030-02-15"), 0.04, 2, new DAct_Act_ICMA());
+
+        // No difference on a coupon date, and in the last period the same as SIMPLE_LAST_PERIOD
+        assertEquals(bond.getCleanPrice(date("2026-08-15"), 0.05), bond.getCleanPrice(date("2026-08-15"), 0.05, YieldMethod.SIMPLE_FIRST_PERIOD), 1e-12);
+        assertEquals(bond.getCleanPrice(date("2029-11-15"), 0.05, YieldMethod.SIMPLE_LAST_PERIOD), bond.getCleanPrice(date("2029-11-15"), 0.05, YieldMethod.SIMPLE_FIRST_PERIOD), 1e-12);
+
+        for(double yield : new double[] {-0.6, 0.0, 0.05, 3.0}) {
+            double price = bond.getCleanPrice(date("2026-11-15"), yield, YieldMethod.SIMPLE_FIRST_PERIOD);
+            assertEquals(yield, bond.getYield(date("2026-11-15"), price, YieldMethod.SIMPLE_FIRST_PERIOD), 1e-10);
+        }
+    }
+
     private static FixedRateBond irregular(String start, String first, String lastRegular, String maturity, double rate, int frequency, DaycountConvention daycount, boolean endOfMonth) {
         return new FixedRateBond(EUR, date(start), first == null ? null : date(first), lastRegular == null ? null : date(lastRegular), date(maturity), rate, frequency, daycount, endOfMonth);
     }

@@ -65,7 +65,8 @@ class ImportTest {
                 "SELECT count(*) FROM information_schema.schemata WHERE schema_name LIKE 'fimalib%'"),
                 "The test server already has a FiMaLib database");
         installed = true;
-        String script = script("schema-1.0.0.sql") + script("schema-1.1.0.sql") + script("schema-1.2.0.sql");
+        String script = script("schema-1.0.0.sql") + script("schema-1.1.0.sql") + script("schema-1.2.0.sql")
+                + script("schema-1.3.0.sql");
         try (Statement statement = connection.createStatement()) {
             for (String sql : script.replaceAll("(?m)^--.*$", "").split(";\\s*(\\n|$)")) {
                 if (!sql.isBlank()) {

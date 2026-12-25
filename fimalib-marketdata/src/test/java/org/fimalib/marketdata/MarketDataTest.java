@@ -75,7 +75,8 @@ public class MarketDataTest {
         assertEquals(0, count("information_schema.schemata WHERE schema_name LIKE 'fimalib%'"),
                 "The test server already has a FiMaLib database");
         installed = true;
-        for (String name : List.of("db/schema-1.0.0", "db/schema-1.1.0", "db/schema-1.2.0", "marketdata/sample")) {
+        for (String name : List.of("db/schema-1.0.0", "db/schema-1.1.0", "db/schema-1.2.0", "db/schema-1.3.0",
+                "marketdata/sample")) {
             try (InputStream in = MarketDataTest.class.getResourceAsStream("/org/fimalib/" + name + ".sql")) {
                 String script = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("(?m)^--.*$", "");
                 for (String sql : script.split(";\\s*(\\n|$)")) {
