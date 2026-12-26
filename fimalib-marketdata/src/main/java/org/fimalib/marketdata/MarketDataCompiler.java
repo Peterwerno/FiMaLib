@@ -47,7 +47,7 @@ final class MarketDataCompiler {
     /** Calculation steps counted for a command, because it reads from the database */
     private static final int COST = 1000;
 
-    private interface Command {
+    interface Command {
         void execute(Frame frame, MarketData data);
     }
 
@@ -71,6 +71,7 @@ final class MarketDataCompiler {
     Statement compile(ScriptElement element, ScriptCompiler compiler) {
         Expression tradeDate = compiler.formula(element, "tradeDate", Type.DATE);
         Expression knownAt = compiler.formula(element, "knownAt", Type.STRING);
+        ShareCommands shares = new ShareCommands(this);
         Statement[] body = compiler.withStatements(Map.ofEntries(
                 entry("instrument", this::instrument),
                 entry("bonds", this::bonds),
@@ -83,7 +84,11 @@ final class MarketDataCompiler {
                 entry("curve", this::curve),
                 entry("zeroRate", this::zeroRate),
                 entry("parRate", this::parRate),
-                entry("discountFactor", this::discountFactor)),
+                entry("discountFactor", this::discountFactor),
+                entry("adjustedQuotes", shares::adjustedQuotes),
+                entry("volatility", shares::volatility),
+                entry("correlation", shares::correlation),
+                entry("beta", shares::beta)),
                 () -> compiler.compileAll(element.getChildren()));
 
         return new Statement(element, tradeDate) {
@@ -332,26 +337,30 @@ final class MarketDataCompiler {
                 maxAge == null ? 0 : (long) maxAge.number(frame));
     }
 
-    private Statement command(ScriptElement element, Command command) {
+    MarketData data(Frame frame) {
+        return this.session.apply(frame.getRun());
+    }
+
+    Statement command(ScriptElement element, Command command) {
         return new Statement(element) {
             @Override
             protected void execute(Frame frame) {
                 frame.charge(COST);
                 frame.flush();
-                command.execute(frame, MarketDataCompiler.this.session.apply(frame.getRun()));
+                command.execute(frame, MarketDataCompiler.this.data(frame));
             }
         };
     }
 
-    private static void store(Variable variable, Frame frame, Object value) {
+    static void store(Variable variable, Frame frame, Object value) {
         if (variable != null) variable.store(frame, value);
     }
 
-    private static String string(Expression formula, Frame frame) {
+    static String string(Expression formula, Frame frame) {
         return formula == null ? null : (String) formula.object(frame);
     }
 
-    private static LocalDate date(Expression formula, Frame frame) {
+    static LocalDate date(Expression formula, Frame frame) {
         return formula == null ? null : (LocalDate) formula.object(frame);
     }
 }

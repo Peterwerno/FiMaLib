@@ -66,7 +66,8 @@ class ImportTest {
                 "The test server already has a FiMaLib database");
         installed = true;
         String script = script("schema-1.0.0.sql") + script("schema-1.1.0.sql") + script("schema-1.2.0.sql")
-                + script("schema-1.3.0.sql") + script("schema-1.4.0.sql");
+                + script("schema-1.3.0.sql") + script("schema-1.4.0.sql")
+                + script("schema-1.5.0.sql");
         try (Statement statement = connection.createStatement()) {
             for (String sql : script.replaceAll("(?m)^--.*$", "").split(";\\s*(\\n|$)")) {
                 if (!sql.isBlank()) {
@@ -344,7 +345,7 @@ class ImportTest {
         assertEquals(0L, database.number("SELECT count(*) FROM fimalib_static.tblBonds "
                 + "WHERE fkConventionID IS NULL OR fldSettlementDays IS NOT NULL"));
         new ReferenceData(database); // a second start creates nothing
-        assertEquals(8, count("fimalib_static.tblDataSources"));
+        assertEquals(9, count("fimalib_static.tblDataSources"));
         assertEquals(4, count("fimalib_static.tblCurves"));
         assertEquals(1, count("fimalib_user.tblUsers"));
     }
@@ -357,14 +358,120 @@ class ImportTest {
                 SELECT count(*) FROM fimalib_static.tblDataSources s
                 JOIN fimalib_static.tblLicenceSources x ON x.pkfkDataSourceID = s.pkDataSourceID
                 JOIN fimalib_static.tblLicences l ON l.pkLicenceID = x.pkfkLicenceID
-                WHERE s.fldURL IS NULL OR s.fldTermsURL IS NULL OR s.fldTermsChecked IS NULL OR l.fldAttribution IS NULL""";
-        assertEquals(6, count("fimalib_static.tblLicenceSources"));
+                WHERE s.fldSourceKind = 'public' AND (s.fldURL IS NULL OR s.fldTermsURL IS NULL
+                    OR s.fldTermsChecked IS NULL OR l.fldAttribution IS NULL)""";
+        assertEquals(7, count("fimalib_static.tblLicenceSources"));
         assertEquals(0L, database.number(incomplete));
 
         database.rows("UPDATE fimalib_static.tblDataSources SET fldTermsURL = if(fldSourceName LIKE 'Euro%', 'own', NULL)");
         new ReferenceData(database);
         assertEquals(0L, database.number(incomplete));
         assertEquals("own", text("SELECT fldTermsURL FROM fimalib_static.tblDataSources WHERE fldSourceName LIKE 'Euro%'"));
+    }
+
+    /** Files with a decimal point, and files of German programs with semicolons and a decimal comma. */
+    @Test
+    @Order(13)
+    void ownShares() throws Exception {
+        assertEquals(Map.of("converted", 3, "failed", 5, "skipped", 1), shares("""
+                Code,Name,Currency,Kind
+                ACME,Acme Corp.,USD,
+                XS0000000017,Swiss share,CHF,share
+                IDX,"Index, total return",EUR,index
+                ACME,Again,USD,share
+                XS0000000018,Wrong check digit,EUR,share
+                PENCE,Quoted in pence,GBX,share
+                ODD,Unknown kind,EUR,fund
+                SHORT,Line,EUR"""));
+        assertEquals("Acme Corp. 24 USD, Index, total return 12 EUR, Swiss share 24 CHF", text("""
+                SELECT group_concat(concat_ws(' ', i.fldDescription, i.fkInstrumentTypeID, c.fldISOCode)
+                    ORDER BY i.fldDescription SEPARATOR ', ')
+                FROM (SELECT pkfkInstrumentID AS id, fkCurrencyID FROM fimalib_static.tblShares UNION ALL
+                    SELECT pkfkInstrumentID, fkCurrencyID FROM fimalib_static.tblReferenceRates
+                    WHERE fldRateKind = 'equityIndex') x
+                JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = x.id
+                JOIN fimalib_static.tblCurrencies c ON c.pkfkInstrumentID = x.fkCurrencyID"""));
+        assertEquals(Map.of("converted", 1, "failed", 2, "skipped", 1, "unchanged", 1), shares("""
+                code,name,currency,kind
+                ACME,Acme Inc.,USD,share
+                XS0000000017,Swiss share,EUR,share
+                IDX,"Index, total return",EUR,share
+                IDX,"Index, total return",EUR,index"""));
+        assertEquals("Acme Inc.", text("SELECT fldDescription FROM fimalib_static.tblInstruments "
+                + "JOIN fimalib_static.tblInstrumentCodes ON fkInstrumentID = pkInstrumentID WHERE fldCode = 'ACME'"));
+    }
+
+    @Test
+    @Order(14)
+    void ownSharePrices() throws Exception {
+        assertEquals(Map.of("converted", 4, "failed", 6, "skipped", 1), shares("""
+                date;code;close
+                02.01.2026;ACME;1.234,50
+                2026-01-05;ACME;1240
+                06.01.2026;ACME;1250,25
+                02.01.2026;IDX;20000,5
+                02.01.2026;ACME;1300
+                07.01.2026;ACME;1.250
+                07.01.2026;ACME;12.50
+                07.01.2026;ACME;0
+                32.01.2026;ACME;1
+                07.01.2026;NONE;1"""));
+        String values = """
+                SELECT group_concat(concat_ws(' ', v.pkValueDate, v.pkVersion, round(v.fldValue, 2), v.fldStatus)
+                    ORDER BY v.pkValueDate, v.pkVersion SEPARATOR ', ')
+                FROM fimalib_data.tblSeriesValues v JOIN fimalib_data.tblSeries s USING (pkSeriesID)
+                JOIN fimalib_static.tblInstrumentCodes k USING (fkInstrumentID)
+                WHERE k.fldCode = ? AND concat_ws(' ', s.fldMeasure, s.fldQuotation, s.fldUnit) = ?""";
+        assertEquals("2026-01-02 1 1234.50 final, 2026-01-05 1 1240.00 final, 2026-01-06 1 1250.25 final",
+                text(values, "ACME", "close perUnit perUnit"));
+        assertEquals("2026-01-02 1 20000.50 final", text(values, "IDX", "indexLevel index"));
+
+        // A correction, a withdrawn price and one that never existed
+        assertEquals(Map.of("converted", 2, "skipped", 1, "unchanged", 1),
+                shares("code,date,close\nACME,2026-01-05,1241\nACME,2026-01-06,\nACME,2026-01-07,"));
+        assertEquals("2026-01-02 1 1234.50 final, 2026-01-05 1 1240.00 final, 2026-01-05 2 1241.00 final, "
+                + "2026-01-06 1 1250.25 final, 2026-01-06 2 withdrawn", text(values, "ACME", "close perUnit perUnit"));
+    }
+
+    @Test
+    @Order(15)
+    void ownShareEvents() throws Exception {
+        String events = """
+                SELECT group_concat(concat_ws(' ', e.fldEffective, e.fldEventType, round(e.fldValue, 4), c.fldISOCode)
+                    ORDER BY e.fldEffective, e.fldEventType SEPARATOR ', ')
+                FROM fimalib_static.tblInstrumentEvents e
+                LEFT JOIN fimalib_static.tblCurrencies c ON c.pkfkInstrumentID = e.fkCurrencyID""";
+        assertEquals(Map.of("converted", 4, "failed", 6, "skipped", 1), shares("""
+                code;date;event;value;currency
+                ACME;04.05.2026;Dividend;1,25;
+                ACME;04.05.2026;split;4;
+                XS0000000017;05.05.2026;dividend;2;EUR
+                ACME;06.05.2026;split;0,333333333333333;
+                ACME;04.05.2026;dividend;0,5;
+                ACME;07.05.2026;dividend;-1;
+                ACME;07.05.2026;split;0;
+                ACME;07.05.2026;bonus;1;
+                ACME;07.05.2026;dividend;;
+                IDX;07.05.2026;dividend;1;"""));
+        assertEquals("2026-05-04 dividend 1.2500 USD, 2026-05-04 split 4.0000, 2026-05-05 dividend 2.0000 EUR, "
+                + "2026-05-06 split 0.3333", text(events));
+
+        // The column currency can be missing
+        assertEquals(Map.of("converted", 1, "skipped", 1, "unchanged", 1),
+                shares("event,code,date,value\ndividend,ACME,2026-05-04,1.3\nsplit,ACME,2026-05-06,0.333333333333333"));
+        assertEquals("2026-05-04 dividend 1.3000 USD", text(events).split(", ")[0]);
+        assertThrows(IOException.class, () -> shares("code,date,price\nACME,2026-05-04,1"));
+        assertEquals(0L, database.number("SELECT count(*) FROM fimalib_static.tblInstrumentEvents "
+                + "WHERE fkRawRecordID IS NULL"));
+        assertEquals("own 0", text("""
+                SELECT concat(d.fldSourceKind, ' ', l.fldAllGroups) FROM fimalib_static.tblDataSources d
+                JOIN fimalib_static.tblLicenceSources x ON x.pkfkDataSourceID = d.pkDataSourceID
+                JOIN fimalib_static.tblLicences l ON l.pkLicenceID = x.pkfkLicenceID
+                WHERE d.fldSourceName = 'Own share data'"""));
+    }
+
+    private static Map<String, Integer> shares(String file) throws Exception {
+        return imports.run(new Shares(), "shares", file.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Returns an auction as the API sends it. */

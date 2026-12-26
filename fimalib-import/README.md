@@ -1,6 +1,6 @@
 # FiMaLib Import
 
-Imports German and US government bonds and yield curves from official sources into the [FiMaLib database](../fimalib-db/README.md).
+Imports German and US government bonds and yield curves from official sources into the [FiMaLib database](../fimalib-db/README.md), and own files with share prices.
 
 | Command | Source | Contents |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ Imports German and US government bonds and yield curves from official sources in
 | `bund-curve [date]` | Bundesbank | Zero curve of German government securities, daily since 1997-08-07 |
 | `ecb-curves [date]` | ECB | Zero curves of euro area governments, AAA and all ratings, daily since 2004-09-06 |
 | `us-curve [date]` | US Treasury | Par curve, daily since 1990. Always whole years |
+| `shares <file>` | Own file | List, prices, or dividends and splits of [shares and indices](#own-share-data) |
 
 ## Usage
 
@@ -27,7 +28,7 @@ First import, in this order: `bunds`, `bunds-history`, `bund-auctions-history`, 
 
 The curves do not depend on the other imports. For the whole history use `bund-curve 1997-08-07`, `ecb-curves 2004-09-06` and `us-curve 1990-01-01`, after that all three daily without a date.
 
-All commands except `us-auctions` accept a file or an address instead of the default. `bund-prices` also reads the monthly files of the Bundesbank ("Kurse und Renditen börsennotierter Bundeswertpapiere"), which contain all days of a month.
+All commands except `us-auctions` and `shares` accept a file or an address instead of the default. `bund-prices` also reads the monthly files of the Bundesbank ("Kurse und Renditen börsennotierter Bundeswertpapiere"), which contain all days of a month.
 
 If `FIMALIB_ARCHIVE` is set to a directory, the original files are kept there.
 
@@ -63,6 +64,29 @@ Find the records that need attention:
 - **Before 1999** the zero curve of the Bundesbank is based on securities in Deutsche Mark, but it is stored as a curve in euro.
 - A different value for a known date becomes a new version of the whole curve.
 
+## Own share data
+
+`shares` imports CSV files. The heading decides what a file contains, the columns can have any order. Import the list first.
+
+    code,name,currency,kind          code,date,close             code,date,event,value,currency
+    ACME,Acme Corp.,EUR,share        ACME,2026-05-11,412.50      ACME,2026-05-12,dividend,1.25,EUR
+    IDX,Example index,EUR,index      IDX,2026-05-11,20123.4      ACME,2026-06-08,split,4,
+
+- **Prices must be the traded ones.** Many websites offer prices that are already adjusted. If they are adjusted for splits, do not import these splits, and divide earlier dividends by the ratio. Do not use prices that are adjusted for dividends too together with dividends, otherwise they count twice.
+- **Missing splits are not noticed.** Without its event, a 4:1 split looks like a loss of 75%.
+- **Codes** are an ISIN or any code of your own. An ISIN is recognised by its form and its check digit is tested.
+- **`kind`** is `share` or `index` and can be left out for shares. An index has no events.
+- **`date`** of an event is the ex date. The `value` of a dividend is the gross amount for one share after a split on the same day. Add up several dividends of one day. The `value` of a split is the number of new shares for each old one: 4 for 4:1, 0.1 for a reverse split of ten into one. The currency of a dividend can be left out if it is that of the share.
+- **Currencies** are ISO codes. Prices in pence have to be converted to pounds first.
+- **German files** with semicolons need a decimal comma. Dates are `2026-05-11` or `11.05.2026`. In a file with semicolons, `1.234` is rejected, because it is not clear what it means.
+- **Corrections:** Import the line again with the new value. A price becomes a new version, an event is replaced. An empty `close` withdraws a price, a dividend of 0 or a split of 1 has no effect. If a file has two different lines for the same day, the second one fails.
+- **Access:** Nobody has access until an administrator adds a group to the licence `Own share data, internal use` in `tblLicenceGroups`. Check first what the provider of the prices permits.
+
+```sql
+INSERT INTO fimalib_static.tblLicenceGroups (pkfkLicenceID, pkGroupID)
+SELECT pkLicenceID, 1 FROM fimalib_static.tblLicences WHERE fldLicenceName = 'Own share data, internal use'; -- 1 = number of the group
+```
+
 ## Licences
 
 The first import creates the sources and their licences. Check them before the data is published:
@@ -78,4 +102,5 @@ The first import creates the sources and their licences. Check them before the d
 - 95 German securities that matured before June 1999 fail, because the list has no coupon for them.
 - Bonds have the first interest payment only if the source provides it. For German bonds with a long first coupon it is taken from the accrued interest in the prices of the Bundesbank, so `bund-prices` completes it and stores the Bundesbank as the source of this date.
 - The base value of the index is missing for German inflation linked bonds.
+- Own share prices have one source, `Own share data`, whoever they come from. Other parallel series of the same share (venues, closing times) cannot be imported yet.
 - Prices of US securities are auction prices only. The sources used here have no daily prices.

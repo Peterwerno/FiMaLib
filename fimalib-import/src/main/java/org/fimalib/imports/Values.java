@@ -83,13 +83,17 @@ final class Values {
 
     /** Splits a line of a CSV file. Quotes are removed. */
     static List<String> csv(String line) {
+        return csv(line, ',');
+    }
+
+    static List<String> csv(String line, char separator) {
         List<String> cells = new ArrayList<>();
         StringBuilder cell = new StringBuilder();
         boolean quoted = false;
         for (char c : line.toCharArray()) {
             if (c == '"') {
                 quoted = !quoted;
-            } else if (c == ',' && !quoted) {
+            } else if (c == separator && !quoted) {
                 cells.add(cell.toString());
                 cell.setLength(0);
             } else {

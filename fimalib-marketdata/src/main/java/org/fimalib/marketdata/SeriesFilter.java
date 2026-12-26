@@ -31,7 +31,9 @@ import org.fimalib.script.ScriptException;
  * @param selection name of a selection in tblSeriesSelections, which replaces
  * the first four
  * @param measure close, yield, fixing etc.
- * @param quotation cleanPercent, yield etc.
+ * @param quotation cleanPercent, yield etc. Without it, closing prices are
+ * cleanPercent for bonds and perUnit for shares, so that a price with accrued
+ * interest is not mistaken for a clean price
  * @param frequency daily, monthly, quarterly or yearly
  * @param venue market identifier code (MIC)
  * 
@@ -45,8 +47,6 @@ record SeriesFilter(String source, String priceType, String closing, String qual
     SeriesFilter {
         if (measure == null) measure = "close";
         if (frequency == null) frequency = "daily";
-        // A price with accrued interest must not be mistaken for a clean price
-        if (quotation == null && measure.equals("close")) quotation = "cleanPercent";
         checkQuality(quality);
     }
 

@@ -22,9 +22,11 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.Currency;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -45,6 +47,7 @@ class ReferenceData {
     static final int TYPE_RATE = 12;
     static final int TYPE_CURVE = 13;
     static final int TYPE_BOND = 21;
+    static final int TYPE_SHARE = 24;
 
     /** Names of the curves. */
     static final String CURVE_BUND = "German government zero curve, Bundesbank";
@@ -55,7 +58,7 @@ class ReferenceData {
     private static final String BUNDESBANK_TERMS = "https://www.bundesbank.de/de/startseite/benutzerhinweise/"
             + "nutzungsbedingungen-fuer-den-allgemeinen-gebrauch-der-website-763554";
 
-    /** Data sources. The last two decide on the use of the identifiers only. */
+    /** Data sources. ISIN and CUSIP decide on the use of the identifiers only. */
     enum Provider {
         TREASURY("U.S. Treasury Fiscal Data", "https://fiscaldata.treasury.gov/",
                 "https://fiscaldata.treasury.gov/api-documentation/"),
@@ -69,7 +72,8 @@ class ReferenceData {
         TREASURY_RATES("U.S. Department of the Treasury, interest rate statistics", "https://home.treasury.gov/",
                 "https://home.treasury.gov/subfooter/site-policies-and-notices"),
         ISIN("ISIN", null, null),
-        CUSIP("CUSIP", null, null);
+        CUSIP("CUSIP", null, null),
+        OWN("Own share data", null, null);
 
         final String title;
         final String url;
@@ -98,9 +102,10 @@ class ReferenceData {
         }
         for (Provider provider : Provider.values()) {
             providers.put(provider, find("fimalib_static.tblDataSources", "pkDataSourceID",
-                    Row.of("fldSourceName", provider.title), Row.of("fldSourceKind", "public")
+                    Row.of("fldSourceName", provider.title), Row
+                            .of("fldSourceKind", provider == Provider.OWN ? "own" : "public")
                             .with("fldURL", provider.url).with("fldTermsURL", provider.termsUrl)
-                            .with("fldTermsChecked", TERMS_CHECKED).with("fldActive", true)));
+                            .with("fldTermsChecked", provider == Provider.OWN ? null : TERMS_CHECKED).with("fldActive", true)));
             // Older versions did not store the address of the terms.
             database.update("fimalib_static.tblDataSources", Row.of("fldTermsURL", provider.termsUrl),
                     Row.of("pkDataSourceID", id(provider)).with("ifnull(fldTermsURL, '')", ""));
@@ -111,6 +116,8 @@ class ReferenceData {
                     Row.of("fldInstrumentCodeTypeName", provider.title), Row.of("fldMinLength", length)
                             .with("fldMaxLength", length).with("fkDataSourceID", providers.get(provider))));
         }
+        codeTypes.put(Provider.OWN, find("fimalib_static.tblInstrumentCodeTypes", "pkInstrumentCodeTypeID",
+                Row.of("fldInstrumentCodeTypeName", "Own code"), Row.of("fkDataSourceID", id(Provider.OWN))));
         createLicences();
         createInstruments();
         userId = find("fimalib_user.tblUsers", "pkUserID",
@@ -129,6 +136,25 @@ class ReferenceData {
     /** Returns the number of a country (DE, US), currency (EUR, DEM, USD), issuer, rate or curve. */
     long instrument(String key) {
         return instruments.get(key);
+    }
+
+    /** Returns the number of a currency by its ISO code and creates it if it is missing. */
+    long currency(String code) throws ConversionException, SQLException {
+        Currency currency;
+        try {
+            currency = Currency.getInstance(code);
+        } catch (IllegalArgumentException e) {
+            throw new ConversionException("Unknown currency: " + code);
+        }
+        int decimals = currency.getDefaultFractionDigits();
+        if (decimals < 0) {
+            throw new ConversionException("Not a currency of a country: " + code);
+        }
+        // Not only once: the row is missing again if an earlier import was rolled back.
+        create("currency/" + code, code, TYPE_CURRENCY, currency.getDisplayName(Locale.ENGLISH),
+                "fimalib_static.tblCurrencies", Row.of("fldISOCode", code).with("fldDecimals", decimals)
+                        .with("fldSubunits", BigDecimal.TEN.pow(decimals)));
+        return instrument(code);
     }
 
     /** Returns the number of a market convention that is shipped with the schema. */
@@ -173,6 +199,10 @@ class ReferenceData {
                 "Source: U.S. Department of the Treasury",
                 "The website has no terms of use for the rates. Works of the US government have no copyright in the US.",
                 "display", "calculate", "export", "redistribute", "website");
+        // The user got the data from somewhere, FiMaLib does not know under which terms.
+        licence(Provider.OWN, "Own share data, internal use", false, null,
+                "Check the terms of the provider the data comes from before giving access to a group.",
+                "display", "calculate");
         // ISIN and CUSIP have no licence on purpose: their use has not been clarified.
     }
 

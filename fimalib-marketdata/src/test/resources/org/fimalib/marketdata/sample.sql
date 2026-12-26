@@ -158,3 +158,32 @@ INSERT INTO fimalib_data.tblCurvePoints (pkfkSnapshotID,pkPointKind,pkTerm,pkSec
 INSERT INTO fimalib_static.tblQualityReviews (fldDataArea,fkCurveID,fkDataSourceID,fldFromDate,fldToDate,fldLevel,fldReviewed,fldReviewUserID) VALUES
     ('curve',20,1,'2026-12-19',NULL,3,'2026-12-21 20:00',2),
     ('curve',20,2,NULL,NULL,0,'2026-12-24 20:00',2);
+
+-- Shares: 30 with a split on 8 January and a dividend on the 12th, 31 index, 32 with events of two sources,
+-- 33 with a dividend in US dollars
+INSERT INTO fimalib_static.tblInstruments (pkInstrumentID,fkInstrumentTypeID,fldDescription,fldOrigin,fldStatus) VALUES
+    (30,24,'Share','local','active'),
+    (31,12,'Index','local','active'),
+    (32,24,'Two sources of events','local','active'),
+    (33,24,'Dollar dividend','local','active');
+INSERT INTO fimalib_static.tblInstrumentCodes (fkInstrumentID,fkInstrumentCodeTypeID,fldCode) VALUES (30,1,'SHARE'),(31,1,'INDEX');
+INSERT INTO fimalib_static.tblShares (pkfkInstrumentID,pkfkDataSourceID,fkCurrencyID) VALUES (30,1,2),(32,1,2),(33,1,2);
+INSERT INTO fimalib_static.tblReferenceRates (pkfkInstrumentID,fldRateKind,fkCurrencyID,fldUnit) VALUES
+    (4,'overnight',2,'rate'),
+    (31,'equityIndex',2,'index');
+INSERT INTO fimalib_static.tblInstrumentEvents (fkInstrumentID,fldEventType,fldEffective,fldValue,fkCurrencyID,fkDataSourceID) VALUES
+    (30,'split','2026-01-08',4,NULL,1),
+    (30,'dividend','2026-01-12',2,2,1),
+    (32,'split','2026-01-08',4,NULL,1),
+    (32,'split','2026-01-08',2,NULL,2),
+    (33,'dividend','2026-01-08',1,5,1);
+INSERT INTO fimalib_data.tblSeries (pkSeriesID,fkInstrumentID,fldSeriesName,fkDataSourceID,fldPriceType,fldQuotation,fldMeasure,fldFrequency,fldUnit,fkCurrencyID) VALUES
+    (30,30,'Share',1,'reference','perUnit','close','daily','perUnit',2),
+    (31,31,'Index',1,'reference',NULL,'indexLevel','daily','index',2),
+    (32,32,'Share',1,'reference','perUnit','close','daily','perUnit',2),
+    (33,33,'Share',1,'reference','perUnit','close','daily','perUnit',2);
+INSERT INTO fimalib_data.tblSeriesValues (pkSeriesID,pkValueDate,pkVersion,fldValue,fldRecorded,fldStatus,fkRunID)
+SELECT s.id, v.d, 1, if(s.id = 31, v.i, v.p), '2026-01-31', 'final', 1
+FROM (SELECT 30 AS id UNION SELECT 31 UNION SELECT 32 UNION SELECT 33) s
+JOIN (SELECT '2026-01-05' AS d, 400 AS p, 50 AS i UNION SELECT '2026-01-06', 408, 50.5 UNION SELECT '2026-01-07', 404, 50.2
+    UNION SELECT '2026-01-08', 105, 51.5 UNION SELECT '2026-01-09', 103, 51 UNION SELECT '2026-01-12', 108, 52.4) v;

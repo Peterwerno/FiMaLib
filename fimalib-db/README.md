@@ -11,13 +11,15 @@ The database schema of FiMaLib for MariaDB 10.11 or later, and `BondReader`, whi
 | [`schema-1.2.0.sql`](src/main/resources/org/fimalib/db/schema-1.2.0.sql) | Upgrade: further daycount conventions and the calendar of Brazil |
 | [`schema-1.3.0.sql`](src/main/resources/org/fimalib/db/schema-1.3.0.sql) | Upgrade: yield formula of auctions |
 | [`schema-1.4.0.sql`](src/main/resources/org/fimalib/db/schema-1.4.0.sql) | Upgrade: source of the first interest payment |
+| [`schema-1.5.0.sql`](src/main/resources/org/fimalib/db/schema-1.5.0.sql) | Upgrade: shares, dividends and splits |
+| [`roles-1.5.0.sql`](src/main/resources/org/fimalib/db/roles-1.5.0.sql) | Rights of the role on the new tables |
 
 ## Databases
 
 | Database | Contents |
 | --- | --- |
 | `fimalib_raw` | Bronze: every delivery of a source, unchanged |
-| `fimalib_static` | Instruments, bonds, calendars, sources, licences, procedures, reviews |
+| `fimalib_static` | Instruments, bonds, shares, calendars, sources, licences, procedures, reviews |
 | `fimalib_data` | Prices, time series, curves, runs |
 | `fimalib_user` | Users, groups, rights, access log |
 
@@ -33,14 +35,16 @@ Version 1.0.0 covers government bonds, prices, time series, curves, licences, da
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.2.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.3.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.4.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < schema-1.5.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < roles-1.5.0.sql
 
-To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, `BondReader` needs 1.3.0 or later.
+To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, `BondReader` needs 1.3.0 or later.
 
 The first script never drops or overwrites anything. It stops at once if `fimalib_raw` already exists. Check that it was completed:
 
     SELECT * FROM fimalib_static.tblVersions;
 
-This must return four rows, with version 1.4.0 for `static` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
+This must return four rows, with version 1.5.0 for `static` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
 
 ## Market conventions
 
@@ -95,6 +99,7 @@ Limits of the rules shipped with FiMaLib: `DE_GOVT` describes OTC trading, trade
 
 - **Append only:** Prices, values, curves, raw data and reviews are never changed. A correction is a new row with the next version and its own `fldRecorded`. The role `fimalib_app` enforces this.
 - **Quality:** Bronze is the raw data in `fimalib_raw`. Rows in `fimalib_static` and `fimalib_data` are silver, or gold after a review with level 3 in `tblQualityReviews`. A review covers only what was recorded before it. FiMaLib has to check that the reviewer is a different person, the database does not.
+- **Dividends and splits** in `tblInstrumentEvents` have no versions. Prices are stored as they were traded, and the events are applied when returns are calculated. A dividend is the gross amount for one share after a split on the same day, a split is the number of new shares for each old one.
 - **Sources:** Every price, series, curve state, issuance, bond and issuer refers to a row in `tblDataSources` with its ID, either directly (`fkDataSourceID`) or through its parent row. If the first interest payment of a leg comes from another source than the leg, `fkFirstPaymentSourceID` names it. If several sources describe the same instrument, each has its own row. The name, address and terms of a source are in `tblDataSources`, the credit line is in `tblLicences.fldAttribution`. Instruments, currencies, countries, reference rates and definitions of curves are shared by all sources and have none.
 - **Licences:** A source without a valid licence is not accessible, and a usage without a row is forbidden. The database stores these rules, FiMaLib has to apply them.
 - **References without foreign key:** `tblPriceObservations`, `tblObservationFlags` and `tblSeriesValues` have none, because MariaDB does not support them on partitioned tables. References to users and groups have none either. The import has to check them.

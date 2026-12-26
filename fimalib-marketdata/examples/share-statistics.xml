@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Calculates volatility, correlation, beta and alpha of a share against an index.
+  Needs own prices of both, see the command shares in fimalib-import. Returns contain
+  splits and dividends, so the index should be a total return index such as the DAX.
+  All results are for one year, as decimal numbers (0.2 = 20 %).
+-->
+<script xmlns="https://fimalib.org/ns/script/2" name="Share statistics">
+  <variable name="shareCode" type="string" value="'SHARE'" input="true"/>
+  <variable name="marketCode" type="string" value="'INDEX'" input="true"/>
+  <variable name="from" type="date" value="date('2023-12-29')" input="true"/>
+  <variable name="tradeDate" type="date" value="date('2026-12-23')" input="true"/>
+  <variable name="period" type="string" value="'weekly'" input="true"/>
+  <variable name="riskFree" type="double" value="0.02" input="true"/>
+
+  <variable name="share" type="int" value="0"/>
+  <variable name="market" type="int" value="0"/>
+  <variable name="shareVolatility" type="double" value="0"/>
+  <variable name="marketVolatility" type="double" value="0"/>
+  <variable name="correlation" type="double" value="0"/>
+  <variable name="beta" type="double" value="0"/>
+  <variable name="betaError" type="double" value="0"/>
+  <variable name="alpha" type="double" value="0"/>
+  <variable name="alphaError" type="double" value="0"/>
+  <variable name="rSquared" type="double" value="0"/>
+  <variable name="returns" type="int" value="0"/>
+
+  <marketdata tradeDate="tradeDate">
+    <instrument code="shareCode" into="share"/>
+    <instrument code="marketCode" into="market"/>
+    <volatility of="share" from="from" period="period" into="shareVolatility"/>
+    <volatility of="market" from="from" period="period" into="marketVolatility"/>
+    <correlation of="share" with="market" from="from" period="period" into="correlation"/>
+    <beta of="share" market="market" from="from" period="period" riskFree="riskFree" into="beta" error="betaError"
+          alpha="alpha" alphaError="alphaError" rSquared="rSquared" observations="returns"/>
+  </marketdata>
+
+  <out name="share" value="shareCode"/>
+  <out name="market" value="marketCode"/>
+  <out name="returns" value="returns"/>
+  <out name="shareVolatility" value="shareVolatility"/>
+  <out name="marketVolatility" value="marketVolatility"/>
+  <out name="correlation" value="correlation"/>
+  <out name="beta" value="beta"/>
+  <out name="betaError" value="betaError"/>
+  <out name="alpha" value="alpha"/>
+  <out name="alphaError" value="alphaError"/>
+  <out name="rSquared" value="rSquared"/>
+</script>
