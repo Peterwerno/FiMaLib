@@ -7,7 +7,7 @@ Financial Mathematics Library – the open source financial maths library and ma
 | Module | Contents |
 | --- | --- |
 | `fimalib-calc` | Numbers, matrices, formula parser, calendars and holiday rules, daycount conventions |
-| `fimalib-instrument` | Yield curves (linear, cubic splines, Svensson) and valuation of fixed rate bonds and bills with a yield or a zero curve, forward rates, swaps, FRAs and floating rate notes with separate curves for discounting and forward rates, market conventions |
+| `fimalib-instrument` | Yield curves (linear, cubic splines, Svensson) and valuation of fixed rate bonds and bills with a yield or a zero curve, forward rates, swaps, FRAs and floating rate notes with separate curves for discounting and forward rates, bond futures, market conventions |
 | `fimalib-script` | [XML based script language](fimalib-script/README.md) with formulas, lists, loops, procedures and error handling |
 | `fimalib-simulation` | Monte Carlo simulation as a building block of the script language |
 | `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB, reading bonds with their market conventions |
@@ -97,6 +97,21 @@ double parRate = payer.getParRate(market);
 
 `FloatingRateNote` and `ForwardRateAgreement` use the same `RateMarket`. `target` is a calendar with the weekend and the holidays of TARGET; a new `GregorianCalendar` has no weekend until `setWeekend` is called.
 
+### Bond futures
+
+`BondFuture` calculates conversion factors, implied repo rates and the cheapest to deliver bond (CTD) for the futures of Eurex and CBOT:
+
+```java
+BondFuture bundFuture = new BondFuture(LocalDate.of(2027, 3, 10), 0.06, ConversionFactorMethod.EUREX_ANNUAL);
+
+double factor = bundFuture.getConversionFactor(bond);
+DeliverableBond cheapest = bundFuture.getCheapestToDeliver(deliverableBonds, settlement, futurePrice);
+double impliedRepo = bundFuture.getImpliedRepoRate(cheapest, settlement, futurePrice);
+double fairPrice = bundFuture.getFairPrice(deliverableBonds, settlement, repoRate);
+```
+
+The deliverable bonds have to be given with their prices. The notional coupon is 6%, for Euro-Buxl futures 4%. CBOT needs `CBOT_MONTHS` for the futures on notes of 2, 3 and 5 years and `CBOT_QUARTERS` for all longer ones.
+
 Rates and yields are decimal numbers (0.022 = 2.2%), prices are per 100 nominal.
 
 Market conventions choose the settlement date and the yield formula from the trade date, see [fimalib-db](fimalib-db/README.md#market-conventions).
@@ -114,6 +129,7 @@ Market conventions choose the settlement date and the yield formula from the tra
 ## Known issues
 
 - The formula parser in `fimalib-calc` does not support scientific notation: `1e-3` is evaluated as -2 instead of 0.001. The script language has a parser of its own without this error.
+- The fair price of a bond future does not include the options of the seller, i.e. to choose another bond or, for CBOT, the day of delivery.
 - Not supported yet: swaps in two currencies, changing notionals, caps and floors (also the floor at 0% of many floating rate notes), and overnight rates with a lookback or a lockout, as in many notes with SOFR or €STR.
 
 ## License
