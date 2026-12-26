@@ -89,7 +89,7 @@ public final class Main {
                       bund-curve [date]      German zero curve of the Bundesbank, dates as above
                       ecb-curves [date]      euro area zero curves of the ECB
                       us-curve [date]        US Treasury par curve, always whole years
-                      shares <file>          own list, prices or events of shares and indices
+                      shares <file>          own list, prices or events of shares, indices and futures
                     Environment: FIMALIB_DB_URL, FIMALIB_DB_USER, FIMALIB_DB_PASSWORD, FIMALIB_ARCHIVE (optional)""");
             System.exit(2);
         }

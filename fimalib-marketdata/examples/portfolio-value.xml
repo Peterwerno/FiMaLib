@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Values a portfolio with all its bonds, shares, futures, swaps, FRAs and floating
+  rate notes. You need read access to the portfolio, see fimalib-portfolio, and a
+  licence for the prices. Choose the prices with a selection in the portfolio, or
+  add source, priceType, closing or quality to portfolioValue.
+  The rates of the swap curves and the fixing are INVENTED, because there is no free
+  source for them. Replace them with your own quotes, or remove both curves and all
+  attributes for them if the portfolio has only securities, futures and money.
+-->
+<script xmlns="https://fimalib.org/ns/script/2" name="Value of a portfolio">
+  <variable name="portfolioName" type="string" value="'Bonds'" input="true"/>
+  <variable name="tradeDate" type="date" value="date('2026-12-23')" input="true"/>
+  <!-- Value of one US dollar in the currency of the portfolio -->
+  <variable name="usd" type="double" value="0.85" input="true"/>
+
+  <variable name="portfolio" type="int" value="0"/>
+  <variable name="currency" type="string" value="''"/>
+  <variable name="estr" type="int" value="0"/>
+  <variable name="euribor" type="int" value="0"/>
+  <variable name="total" type="double" value="0"/>
+  <variable name="names" type="string[]" value="[]"/>
+  <variable name="quantities" type="double[]" value="[]"/>
+  <variable name="prices" type="double[]" value="[]"/>
+  <variable name="priceDates" type="date[]" value="[]"/>
+  <variable name="values" type="double[]" value="[]"/>
+  <variable name="currencies" type="string[]" value="[]"/>
+  <variable name="messages" type="string[]" value="[]"/>
+
+  <marketdata tradeDate="tradeDate">
+    <portfolio name="portfolioName" into="portfolio" currency="currency"/>
+
+    <swapCurve convention="'EUR_ESTR_OIS'" into="estr"
+               terms="[1/12, 0.5, 1, 2, 5, 10]" rates="[0.0193, 0.0196, 0.0201, 0.0212, 0.0238, 0.0269]"/>
+    <swapCurve convention="'EUR_EURIBOR_6M'" discountCurve="estr" into="euribor"
+               fixing="0.0213" fraStarts="[0.5]" fraRates="[0.0218]"
+               terms="[2, 5, 10]" rates="[0.0229, 0.0254, 0.0282]"/>
+
+    <portfolioValue of="portfolio" maxAge="3" exchangeCurrencies="['USD']" exchangeRates="[usd]"
+                    discountCurve="estr" conventions="['EUR_EURIBOR_6M']" forwardCurves="[euribor]"
+                    fixingRates="['Euribor 6M']" fixingDates="[date('2026-09-11')]" fixings="[0.0207]"
+                    into="total" names="names" quantities="quantities" prices="prices" priceDates="priceDates"
+                    values="values" currencies="currencies" messages="messages"/>
+  </marketdata>
+
+  <out name="portfolio" value="portfolioName"/>
+  <out name="total" value="total"/>
+  <out name="currency" value="currency"/>
+  <out name="name" value="names"/>
+  <out name="quantity" value="quantities"/>
+  <out name="price" value="prices"/>
+  <out name="priceDate" value="priceDates"/>
+  <out name="value" value="values"/>
+  <out name="valueCurrency" value="currencies"/>
+  <!-- Payments that are not booked yet -->
+  <out name="messages" value="messages"/>
+</script>

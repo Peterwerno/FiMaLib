@@ -257,7 +257,7 @@ final class SwapCommands {
         });
     }
 
-    private static SwapRule rule(MarketData data, String convention, LocalDate date) {
+    static SwapRule rule(MarketData data, String convention, LocalDate date) {
         return calculate(() -> data.readSwapConvention(convention).getRule(date));
     }
 
@@ -297,7 +297,7 @@ final class SwapCommands {
                 .map(period -> index.getFixingDate(period.start())).findFirst().orElse(LocalDate.MAX);
     }
 
-    private static void addFixings(RateMarket market, RateIndex index, List<?> dates, List<?> rates) {
+    static void addFixings(RateMarket market, RateIndex index, List<?> dates, List<?> rates) {
         checkSizes("fixingDates", dates, "fixings", rates);
         for (int i = 0; i < dates.size(); i++) {
             LocalDate date = (LocalDate) dates.get(i);
@@ -314,13 +314,17 @@ final class SwapCommands {
     }
 
     private ZeroCurve curve(Function<Frame, CurveFilter> filter, Frame frame, MarketData data, SwapRule rule) {
-        CurveData curve = data.readCurve(filter.apply(frame));
+        return zeroCurve(data.readCurve(filter.apply(frame)), rule, data.getTradeDate());
+    }
+
+    /** Returns the curve for discounting or forward rates of the reference rate. */
+    static ZeroCurve zeroCurve(CurveData curve, SwapRule rule, LocalDate tradeDate) {
         String currency = rule.currency().getCurrencyCode();
         if (!curve.currency().equals(currency)) {
             throw new ScriptException(rule.index().getName() + " is in " + currency + ", but " + curve.name() + " in " + curve.currency());
         }
 
-        return calculate(() -> curve.toZeroCurve(data.getTradeDate()));
+        return calculate(() -> curve.toZeroCurve(tradeDate));
     }
 
     private static int months(double years) {

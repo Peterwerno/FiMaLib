@@ -1,6 +1,6 @@
 # FiMaLib Market Data
 
-A building block of the [script language](../fimalib-script/README.md) that reads bonds, shares, prices and yield curves from the [FiMaLib database](../fimalib-db/README.md), and a program that runs scripts from the command line. It never writes to the database.
+A building block of the [script language](../fimalib-script/README.md) that reads bonds, shares, prices, yield curves and portfolios from the [FiMaLib database](../fimalib-db/README.md), and a program that runs scripts from the command line. It never writes to the database.
 
 ```xml
 <variable name="id" type="int" value="0"/>
@@ -25,7 +25,7 @@ With a curve instead of a yield:
 
 ## Running a script
 
-[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. [swap-values.xml](examples/swap-values.xml) derives swap curves from invented quotes and values a swap and a floating rate note, it needs no import. [bund-future.xml](examples/bund-future.xml) finds the cheapest to deliver bond for the price of a future and needs `bunds` and `bund-prices`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). See [fimalib-import](../fimalib-import/README.md).
+[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. [swap-values.xml](examples/swap-values.xml) derives swap curves from invented quotes and values a swap and a floating rate note, it needs no import. [bund-future.xml](examples/bund-future.xml) finds the cheapest to deliver bond for the price of a future and needs `bunds` and `bund-prices`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). [portfolio-value.xml](examples/portfolio-value.xml) values a [portfolio](../fimalib-portfolio/README.md). See [fimalib-import](../fimalib-import/README.md).
 
     mvn package
     export FIMALIB_DB_URL=jdbc:mariadb://localhost/ FIMALIB_DB_USER=fimalib FIMALIB_DB_PASSWORD=... FIMALIB_USER_ID=...
@@ -81,6 +81,9 @@ Attributes in *italics* name variables that receive a result. They have to exist
 | `<floaterSpread convention start maturity margin settlement price discountCurve forwardCurve>` *into accrued* | Calculates the spread over the zero rates of a clean price |
 | `<conversionFactor of delivery method notionalCoupon>` *into* | Calculates the conversion factor of a bond for a [future](#bond-futures) |
 | `<cheapestToDeliver bonds prices delivery method notionalCoupon futurePrice repoRate>` *into factor impliedRepo grossBasis fairPrice* | Finds the cheapest to deliver bond of a future |
+| `<portfolio name>` *into currency* | Finds a [portfolio](#portfolios) you may read by its name or its number as a text |
+| `<positions of>` *instruments names kinds quantities currencies* | Reads the quantities of a portfolio on the trade date, without money. No licence for prices is needed |
+| `<portfolioValue of maxAge ...>` *into instruments names kinds quantities prices priceDates accrued due values currencies baseValues messages* | Values a portfolio on the trade date. `into` is the total in the currency of the portfolio, the lists have one entry for each position and cash balance |
 
 Settlement date and yield formula follow from the [market convention](../fimalib-db/README.md#market-conventions) on the trade date. Numbers of instruments are valid in one installation only.
 
@@ -168,10 +171,40 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 - **Currencies** are not converted, each return is in the currency of its prices. The currency of the dividends must be that of the prices.
 - **Alpha is uncertain.** Look at `alphaError` before using it.
 
+### Portfolios
+
+```xml
+<portfolio name="'Bonds'" into="portfolio"/>
+<portfolioValue of="portfolio" maxAge="3" into="total" names="names" values="values" messages="messages"/>
+```
+
+[fimalib-portfolio](../fimalib-portfolio/README.md) describes how to create, share and book portfolios. These commands need schema 1.7.0.
+
+| Attribute | Meaning |
+| --- | --- |
+| `source`, `priceType`, `closing`, `quality`, `selection` | As for `quote`, for the prices of all bonds, shares and futures. If all are missing, the selection of the portfolio applies. Use a selection if the prices come from several sources |
+| `maxAge` | Greatest age of the prices in days, by default 0. `priceDates` has the dates |
+| `eventSource` | Source of the dividends and splits |
+| `exchangeCurrencies`, `exchangeRates` | Currencies and the value of one unit in the currency of the portfolio |
+| `discountCurve` | Curve for swaps, FRAs and floating rate notes |
+| `conventions`, `forwardCurves` | Codes of conventions and the forward curve for each, needed for Euribor |
+| `floaterSpread` | Spread over the zero rates for all floating rate notes, by default 0 |
+| `fixingRates`, `fixingDates`, `fixings` | Names of the reference rates, dates and fixings. For rates that are not named, the database is used, with `fixingSource` |
+
+- **Trades** count from their trade date, with their whole cash amount.
+- **Bonds** are valued with the accrued interest of a trade on this day. A coupon that is paid before its settlement still belongs to the holder and is in `due`.
+- **Payments that have not been booked** are calculated, included in `due` and in the value, and reported in `messages`. This also applies to dividends, splits, redemptions and payments of swaps. A payment counts as booked if the portfolio has a `coupon`, `dividend`, `split`, `redemption` or `interest` of this instrument up to 10 days after its date. The amount is not compared.
+- **Futures** are worth the profit since the trades minus the margins that have been booked. An open future after its last trading day is an error.
+- **Swaps and FRAs** have their value per 100 notional in `prices`. **Floating rate notes** have a price from the curves, not a market price.
+- **Past payments of swaps and floating rate notes** need the old fixing. If it is missing, `messages` says that the payment is NOT included.
+- **Everything else that is missing is an error:** prices, licences, curves, current fixings or exchange rates. There is no total without a position, and the error names all positions concerned.
+- **Always show `messages`** with the result.
+
 ### Repeating a calculation
 
 - The trade date is always given by the script. There is no function for the current date.
 - `knownAt` uses only prices, curves and reviews that were recorded up to this time. Without it, the start of the run counts. Pass it if a result has to be repeated later.
+- Bookings of portfolios that were recorded or reversed after `knownAt` are not taken into account.
 - The terms of bonds, dividends, splits, codes, conventions, definitions of curves, rankings and licences have no history. If they are changed, results can change.
 
 ## Sources
@@ -190,13 +223,14 @@ The result of a script names every source it got data from, each one once: `Scri
 - A script sees only sources with a licence that is valid today, covers the user and permits both `calculate` and `display`. Whoever passes results on has to check the rights to export and redistribute.
 - The first interest payment of some German bonds comes from the prices of the Bundesbank. These bonds need a licence for both sources: without it `bonds` leaves them out and the other commands fail.
 - If the best series of a selection is not licensed for the user, the next one is used.
+- Portfolios are visible for their owner and for users and groups they are [shared](../fimalib-portfolio/README.md#access) with. They and their contracts cannot be found with `instrument`.
 - ISIN and other codes can be used to find an instrument, but scripts cannot read them, because their licence has not been clarified.
 - Each run uses one connection and one read only transaction, so all commands see the same state of the database.
 
 ## Known gaps
 
 - Curves with cubic splines and histories of curves are not supported yet.
-- There is no source for swap rates, fixings of ESTR and Euribor, prices of futures and repo rates: scripts need them as inputs, or fixings as own time series in the database.
+- There is no source for swap rates, fixings of ESTR and Euribor, repo rates and exchange rates: scripts need them as inputs, or fixings as own time series in the database. Prices of futures have to be imported from own files.
 - Swaps are limited to fixed against ESTR, Euribor 3M or Euribor 6M. Basis and currency swaps, amortising notionals, floating rate notes with ESTR, floors and curves with cubic splines from swap rates are missing in scripts.
 - The deliverable bonds of a future have to be chosen by the user.
 - Shares cannot be chosen by venue or with a `selection`, and `quality` covers their prices only, not dividends and splits. The risk free rate cannot follow a curve over time.
