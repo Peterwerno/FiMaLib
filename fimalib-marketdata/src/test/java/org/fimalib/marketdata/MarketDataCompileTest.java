@@ -70,6 +70,9 @@ public class MarketDataCompileTest {
         "<marketdata tradeDate='d'><swapRate convention='s' discountCurve='1' term='1' fixings='[1.0]' into='x'/></marketdata> ~ fixingDates and fixings belong",
         "<marketdata tradeDate='d'><swapRate convention='s' discountCurve='1' term='1' fixingDates='[d]' fixings='[1.0]' fixingSource='s' into='x'/></marketdata> ~ fixingSource is for",
         "<marketdata tradeDate='d'><cheapestToDeliver bonds='[1]' prices='[1.0]' delivery='d' method='s' into='x'/></marketdata> ~ Either futurePrice or repoRate",
+        "<marketdata tradeDate='d'><optionValue type='s' style='s' spot='1' strike='1' expiry='d' volatility='1' curve='1' dividends='[1.0]' into='x'/></marketdata> ~ dividendDates and dividends belong",
+        "<marketdata tradeDate='d'><swaptionValue convention='s' expiry='d' strike='1' notional='1' payFixed='true' volatility='1' volatilityType='s' discountCurve='1' into='x'/></marketdata> ~ Either term or end",
+        "<marketdata tradeDate='d'><capValue convention='s' type='s' start='d' end='d' strike='1' notional='1' volatility='1' discountCurve='1' forwardCurve='1' into='x'/></marketdata> ~ volatilityType",
         "<marketdata/> ~ tradeDate",
         "<procedure name='p'><quote of='1' into='x'/></procedure> ~ <quote> is not allowed here"})
     public void testInvalidScripts(String body, String message) {

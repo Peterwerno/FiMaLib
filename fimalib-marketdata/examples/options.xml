@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Values an American option on a share, a cap on Euribor and a swaption with their
+  Greeks, and derives the volatility from the price of an option. The conventions
+  come from the database.
+  All prices, rates and volatilities in this example are INVENTED, because there is
+  no free source for volatilities. Replace them with your own quotes.
+-->
+<script xmlns="https://fimalib.org/ns/script/2" name="Options">
+  <variable name="tradeDate" type="date" value="date('2026-12-23')" input="true"/>
+  <variable name="spot" type="double" value="100.0" input="true"/>
+  <variable name="shareVolatility" type="double" value="0.25" input="true"/>
+  <!-- Normal volatility of 75 basis points per year -->
+  <variable name="rateVolatility" type="double" value="0.0075" input="true"/>
+  <variable name="notional" type="double" value="1e7" input="true"/>
+
+  <variable name="estr" type="int" value="0"/>
+  <variable name="euribor" type="int" value="0"/>
+  <variable name="put" type="double" value="0"/>
+  <variable name="delta" type="double" value="0"/>
+  <variable name="vega" type="double" value="0"/>
+  <variable name="theta" type="double" value="0"/>
+  <variable name="implied" type="double" value="0"/>
+  <variable name="cap" type="double" value="0"/>
+  <variable name="capVega" type="double" value="0"/>
+  <variable name="swaption" type="double" value="0"/>
+  <variable name="forwardRate" type="double" value="0"/>
+
+  <marketdata tradeDate="tradeDate">
+    <swapCurve convention="'EUR_ESTR_OIS'" into="estr"
+               terms="[1/12, 0.5, 1, 2, 5, 10]" rates="[0.0193, 0.0196, 0.0201, 0.0212, 0.0238, 0.0269]"/>
+    <swapCurve convention="'EUR_EURIBOR_6M'" discountCurve="estr" into="euribor"
+               fixing="0.0213" fraStarts="[0.5]" fraRates="[0.0218]"
+               terms="[2, 5, 10]" rates="[0.0229, 0.0254, 0.0282]"/>
+
+    <!-- The share pays a dividend of 2.00 in May -->
+    <optionValue type="'put'" style="'american'" spot="spot" strike="100.0" expiry="date('2027-12-17')" volatility="shareVolatility"
+                 curve="estr" dividendDates="[date('2027-05-12')]" dividends="[2.0]"
+                 into="put" delta="delta" vega="vega" theta="theta"/>
+    <optionVolatility type="'put'" style="'american'" spot="spot" strike="100.0" expiry="date('2027-12-17')" price="10.0"
+                      curve="estr" dividendDates="[date('2027-05-12')]" dividends="[2.0]" into="implied"/>
+
+    <!-- The first period of a new cap is left out, because its rate is already known -->
+    <capValue convention="'EUR_EURIBOR_6M'" type="'cap'" start="date('2027-06-28')" end="date('2031-12-28')" strike="0.03"
+              notional="notional" volatility="rateVolatility" volatilityType="'normal'" discountCurve="estr" forwardCurve="euribor"
+              into="cap" vega="capVega"/>
+    <!-- The right to pay a fixed rate for 5 years, in one year -->
+    <swaptionValue convention="'EUR_EURIBOR_6M'" expiry="date('2027-12-23')" term="5" strike="0.0275" payFixed="true"
+                   notional="notional" volatility="rateVolatility" volatilityType="'normal'" discountCurve="estr" forwardCurve="euribor"
+                   into="swaption" forwardRate="forwardRate"/>
+  </marketdata>
+
+  <out name="put" value="round(put * 1e4) / 1e4"/>
+  <out name="putDelta" value="round(delta * 1e4) / 1e4"/>
+  <!-- For one percentage point and for one day -->
+  <out name="putVega" value="round(vega * 100) / 1e4"/>
+  <out name="putTheta" value="round(theta * 1e4) / 1e4"/>
+  <out name="impliedVolatility" value="round(implied * 1e5) / 1e3"/>
+  <out name="cap" value="round(cap * 100) / 100"/>
+  <!-- For one basis point -->
+  <out name="capVega" value="round(capVega / 100) / 100"/>
+  <out name="swaption" value="round(swaption * 100) / 100"/>
+  <out name="swaptionForwardRate" value="round(forwardRate * 1e5) / 1e3"/>
+</script>

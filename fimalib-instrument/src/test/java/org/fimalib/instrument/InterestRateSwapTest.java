@@ -58,7 +58,7 @@ public class InterestRateSwapTest {
     private ZeroCurve forwardCurve;
     private RateMarket market;
 
-    private static Calendar target() {
+    static Calendar target() {
         GregorianCalendar base = new GregorianCalendar();
         base.setWeekend(6, true);
         base.setWeekend(7, true);
