@@ -40,7 +40,9 @@ import java.util.TreeMap;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.fimalib.db.BondReader;
+import org.fimalib.db.SwapConventionReader;
 import org.fimalib.instrument.BondException;
+import org.fimalib.instrument.SwapConvention;
 import org.fimalib.instrument.equity.CorporateAction;
 import org.fimalib.instrument.equity.PriceHistory;
 import org.fimalib.script.ScriptException;
@@ -55,6 +57,7 @@ import org.fimalib.script.SourceReference;
  */
 final class MarketData implements AutoCloseable {
     private static final int MAX_BONDS = 10_000;
+    private static final int MAX_DERIVED_CURVES = 10_000;
     private static final int MAX_QUERY_SECONDS = 86_400;
 
     /** Quality of a time series value v: latest review after its recording, otherwise silver. */
@@ -112,6 +115,9 @@ final class MarketData implements AutoCloseable {
     private record BondKey(long id, long sourceId) {
     }
 
+    private record DerivedCurve(CurveData curve, LocalDate tradeDate) {
+    }
+
     private record CurveKey(CurveFilter filter, Context context) {
     }
 
@@ -124,11 +130,14 @@ final class MarketData implements AutoCloseable {
     private final LocalDateTime start = LocalDateTime.now(ZoneOffset.UTC);
     private final Connection connection;
     private final BondReader reader;
+    private final SwapConventionReader swapReader;
     /** The sources this user may use */
     private final Map<Long, SourceReference> licensed;
     private final Map<Long, List<Source>> bondSources = cache();
     private final Map<BondKey, BondData> bonds = cache();
     private final Map<CurveKey, CurveData> curves = cache();
+    /** The curves the script derived from quotes. The number of the first one is -1 */
+    private final List<DerivedCurve> derivedCurves = new ArrayList<>();
     private List<Priority> priorities;
     private Context context;
 
@@ -144,6 +153,7 @@ final class MarketData implements AutoCloseable {
                 statement.execute("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
             }
             this.reader = new BondReader(opened);
+            this.swapReader = new SwapConventionReader(opened, this.reader);
             this.licensed = this.readLicensedSources();
         }
         catch (SQLException | RuntimeException ex) {
@@ -598,6 +608,34 @@ final class MarketData implements AutoCloseable {
                 : CorporateAction.split(event.exDate, event.value)).toList();
     }
 
+    // ---- Swaps ----
+
+    SwapConvention readSwapConvention(String code) {
+        SwapConvention convention;
+        try {
+            convention = this.swapReader.readConvention(code);
+        }
+        catch (SQLException ex) {
+            throw failure(ex);
+        }
+        if (convention == null) throw new ScriptException("No convention for swaps " + code);
+
+        return convention;
+    }
+
+    /**
+     * Returns the fixings of a reference rate that were known at the time of the
+     * context, up to the trade date. The list is empty if there is no series.
+     */
+    List<Quote> readFixings(String rate, String source, LocalDate from) {
+        long instrument = this.findName(rate);
+        boolean exists = !this.select("SELECT 1 FROM fimalib_data.tblSeries WHERE fkInstrumentID = ? AND fldMeasure = 'fixing' LIMIT 1",
+                row -> row.getInt(1), instrument).isEmpty();
+        if (!exists && source == null) return List.of();
+
+        return this.readQuotes(instrument, new SeriesFilter(source, null, null, null, null, "fixing", null, null, null), from, null);
+    }
+
     // ---- Curves ----
 
     /**
@@ -606,6 +644,8 @@ final class MarketData implements AutoCloseable {
      * counts.
      */
     CurveData readCurve(CurveFilter filter) {
+        if (filter.curve() < 0) return this.derivedCurve(filter.curve());
+
         CurveKey key = new CurveKey(filter, this.context);
         CurveData curve = this.curves.get(key);
         if (curve == null) {
@@ -615,6 +655,34 @@ final class MarketData implements AutoCloseable {
         this.use(curve.sourceId());
 
         return curve;
+    }
+
+    /**
+     * Keeps a curve for the rest of the run. The result already names the
+     * sources of the data it was derived from.
+     * 
+     * @return the number of the curve, which is negative in contrast to those in
+     * the database
+     */
+    long addCurve(CurveData curve) {
+        if (this.derivedCurves.size() == MAX_DERIVED_CURVES) {
+            throw new ScriptException("A script can derive " + MAX_DERIVED_CURVES + " curves at most");
+        }
+        this.derivedCurves.add(new DerivedCurve(curve, this.context.tradeDate));
+
+        return -this.derivedCurves.size();
+    }
+
+    private CurveData derivedCurve(long number) {
+        if (number < -this.derivedCurves.size()) throw new ScriptException("Unknown curve " + number);
+
+        DerivedCurve found = this.derivedCurves.get((int) (-number - 1));
+        if (!found.tradeDate.equals(this.context.tradeDate)) {
+            throw new ScriptException(found.curve.name() + " was derived for " + found.tradeDate + " and not for "
+                    + this.context.tradeDate);
+        }
+
+        return found.curve;
     }
 
     private CurveData loadCurve(CurveFilter filter) {

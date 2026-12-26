@@ -72,6 +72,8 @@ final class MarketDataCompiler {
         Expression tradeDate = compiler.formula(element, "tradeDate", Type.DATE);
         Expression knownAt = compiler.formula(element, "knownAt", Type.STRING);
         ShareCommands shares = new ShareCommands(this);
+        SwapCommands swaps = new SwapCommands(this);
+        FutureCommands futures = new FutureCommands(this);
         Statement[] body = compiler.withStatements(Map.ofEntries(
                 entry("instrument", this::instrument),
                 entry("bonds", this::bonds),
@@ -89,7 +91,15 @@ final class MarketDataCompiler {
                 entry("adjustedQuotes", shares::adjustedQuotes),
                 entry("volatility", shares::volatility),
                 entry("correlation", shares::correlation),
-                entry("beta", shares::beta)),
+                entry("beta", shares::beta),
+                entry("swapCurve", swaps::swapCurve),
+                entry("swapRate", swaps::swapRate),
+                entry("swapValue", swaps::swapValue),
+                entry("fraValue", swaps::fraValue),
+                entry("floaterPrice", (child, c) -> swaps.floater(child, c, false)),
+                entry("floaterSpread", (child, c) -> swaps.floater(child, c, true)),
+                entry("conversionFactor", futures::conversionFactor),
+                entry("cheapestToDeliver", futures::cheapestToDeliver)),
                 () -> compiler.compileAll(element.getChildren()));
 
         return new Statement(element, tradeDate) {
@@ -335,7 +345,7 @@ final class MarketDataCompiler {
         return this.curveFilter(element, compiler, "of", "source", "quality", "maxAge");
     }
 
-    private Function<Frame, CurveFilter> curveFilter(ScriptElement element, ScriptCompiler compiler, String curveName,
+    Function<Frame, CurveFilter> curveFilter(ScriptElement element, ScriptCompiler compiler, String curveName,
             String sourceName, String qualityName, String maxAgeName) {
         Expression curve = compiler.formula(element, curveName, Type.INT);
         Expression source = compiler.formula(element, sourceName, Type.STRING);

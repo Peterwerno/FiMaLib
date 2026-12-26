@@ -20,7 +20,9 @@ package org.fimalib.db;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -36,14 +38,20 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import org.fimalib.calc.cal.daycount.D30_360_ISDA;
 import org.fimalib.calc.cal.daycount.DAct_Act_ICMA;
 import org.fimalib.calc.cal.daycount.DaycountConvention;
 import org.fimalib.instrument.Bond;
 import org.fimalib.instrument.BondException;
 import org.fimalib.instrument.DiscountBill;
+import org.fimalib.instrument.FixedLeg;
 import org.fimalib.instrument.FixedRateBond;
+import org.fimalib.instrument.InterestRateSwap;
 import org.fimalib.instrument.MarketConvention;
 import org.fimalib.instrument.MarketRule;
+import org.fimalib.instrument.SwapConvention;
+import org.fimalib.instrument.SwapRule;
+import org.fimalib.instrument.ValuationException;
 import org.fimalib.instrument.YieldMethod;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -92,6 +100,8 @@ class SchemaTest {
         upgradeFirstPayments();
         run("schema-1.5.0.sql");
         run("roles-1.5.0.sql");
+        run("schema-1.6.0.sql");
+        run("roles-1.6.0.sql");
         run("sample-conventions.sql");
     }
 
@@ -130,7 +140,7 @@ class SchemaTest {
 
     @Test
     void versionIsRecordedForEachDatabase() throws SQLException {
-        assertEquals("data 1.0.0, raw 1.0.0, static 1.5.0, user 1.0.0", query("""
+        assertEquals("data 1.0.0, raw 1.0.0, static 1.6.0, user 1.0.0", query("""
                 SELECT group_concat(concat(pkSchemaName, ' ', fldMajorVersion, '.', fldMinorVersion, '.', fldRelease)
                     ORDER BY pkSchemaName SEPARATOR ', ')
                 FROM fimalib_static.tblVersions"""));
@@ -144,6 +154,7 @@ class SchemaTest {
         assertThrows(SQLException.class, () -> run("schema-1.3.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.4.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.5.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.6.0.sql"));
         assertEquals("4", query("SELECT count(*) FROM fimalib_static.tblVersions"));
     }
 
@@ -442,6 +453,46 @@ class SchemaTest {
                 JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = o.fkCurrencyID
                 JOIN fimalib_static.tblDocuments d ON d.pkDocumentID = o.fkDocumentID
                 WHERE o.fkInstrumentID = 40 AND o.pkTradeDate < '1900-01-01'"""));
+    }
+
+    @Test
+    void swapsFollowTheirConvention() throws Exception {
+        SwapConventionReader reader = new SwapConventionReader(connection, new BondReader(connection));
+        LocalDate tradeDate = LocalDate.of(2026, 12, 23);
+        SwapRule euribor = reader.readConvention("EUR_EURIBOR_6M").getRule(tradeDate);
+        LocalDate spot = euribor.getSpotDate(tradeDate);
+        assertEquals(LocalDate.of(2026, 12, 28), spot);
+        assertEquals(6, euribor.tenorMonths());
+        assertEquals("Euribor 6M", euribor.index().getName());
+        assertEquals(tradeDate, euribor.index().getFixingDate(spot));
+        InterestRateSwap swap = euribor.createSwap(spot, spot.plusYears(2), 0.025, 0, 100, true);
+        assertInstanceOf(FixedLeg.class, swap.getPayLeg());
+        assertInstanceOf(D30_360_ISDA.class, swap.getPayLeg().getDaycountConvention());
+        assertEquals(2, swap.getPayLeg().getSchedule().getPeriods().size());
+        assertEquals(4, swap.getReceiveLeg().getSchedule().getPeriods().size());
+
+        assertEquals(4, reader.readConvention("EUR_EURIBOR_3M").getRule(tradeDate).floatingFrequency());
+        SwapConvention ois = reader.readConvention("EUR_ESTR_OIS");
+        SwapRule estr = ois.getRule(tradeDate);
+        assertTrue(estr.index().isOvernight());
+        // 28 December 2027 is a Tuesday, the payment is one business day later
+        assertEquals(LocalDate.of(2027, 12, 29),
+                estr.createSwap(spot, spot.plusYears(1), 0.02, 0, 100, true).getPayLeg().getSchedule().getLastPaymentDate());
+        assertThrows(ValuationException.class, () -> ois.getRule(LocalDate.of(2019, 10, 1)));
+        assertThrows(IllegalArgumentException.class, () -> estr.createForwardRateAgreement(spot, 0.02, 100));
+        assertNull(reader.readConvention("DE_GOVT"));
+        assertNull(reader.readConvention("UNKNOWN"));
+    }
+
+    /** The currency of an existing installation is used, not a second one. */
+    @Test
+    void newReferenceRatesUseTheExistingEuro() throws SQLException {
+        assertEquals("1", query("SELECT count(*) FROM fimalib_static.tblCurrencies WHERE fldISOCode = 'EUR'"));
+        assertEquals("ESTR, Euribor 3M, Euribor 6M", query("""
+                SELECT group_concat(DISTINCT i.fldDescription ORDER BY i.fldDescription SEPARATOR ', ')
+                FROM fimalib_static.tblSwapRules r JOIN fimalib_static.tblReferenceRates f ON f.pkfkInstrumentID = r.fkReferenceRateID
+                JOIN fimalib_static.tblCurrencies c ON c.pkfkInstrumentID = f.fkCurrencyID AND c.fldISOCode = 'EUR'
+                JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = f.pkfkInstrumentID"""));
     }
 
     @Test

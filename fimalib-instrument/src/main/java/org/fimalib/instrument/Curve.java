@@ -20,6 +20,7 @@ package org.fimalib.instrument;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.List;
 import org.fimalib.calc.cal.daycount.DaycountException;
 import org.fimalib.instrument.curve.CurveInterpolationException;
 import org.fimalib.instrument.curve.CurveInterpolator;
@@ -46,6 +47,15 @@ public class Curve extends Instrument {
     
     public LocalDate getTradeDate() {
         return tradeDate;
+    }
+
+    /**
+     * Returns the rates that define the curve. Curves with a formula have none.
+     * 
+     * @return the rates (List of TermRate)
+     */
+    public List<TermRate> getPillars() {
+        return List.copyOf(this.pillars);
     }
 
     public Rate interpolateRate(LocalDate forwardDate) throws CurveInterpolationException, DaycountException {

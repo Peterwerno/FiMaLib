@@ -211,7 +211,7 @@ public class BondReader {
         return daycount;
     }
 
-    private Calendar readCalendar(long calendarId) throws SQLException {
+    Calendar readCalendar(long calendarId) throws SQLException {
         Calendar calendar = calendars.get(calendarId);
         if (calendar != null) {
             return calendar;

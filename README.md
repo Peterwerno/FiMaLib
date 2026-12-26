@@ -10,7 +10,7 @@ Financial Mathematics Library – the open source financial maths library and ma
 | `fimalib-instrument` | Yield curves (linear, cubic splines, Svensson) and valuation of fixed rate bonds and bills with a yield or a zero curve, forward rates, swaps, FRAs and floating rate notes with separate curves for discounting and forward rates, bond futures, market conventions, volatility, correlation, beta and alpha of shares |
 | `fimalib-script` | [XML based script language](fimalib-script/README.md) with formulas, lists, loops, procedures and error handling |
 | `fimalib-simulation` | Monte Carlo simulation as a building block of the script language |
-| `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB, reading bonds with their market conventions |
+| `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB, reading bonds and swaps with their market conventions |
 | `fimalib-import` | [Import](fimalib-import/README.md) of German and US government bonds from official sources, and of own share prices |
 | `fimalib-marketdata` | [Bonds, shares and prices](fimalib-marketdata/README.md) from the database as a building block of the script language, and a program that runs scripts |
 | `FiMaLibDB` | Old database layer (NetBeans project), not part of the Maven build, to be replaced |
@@ -109,6 +109,8 @@ double parRate = payer.getParRate(market);
 ```
 
 `FloatingRateNote` and `ForwardRateAgreement` use the same `RateMarket`. `target` is a calendar with the weekend and the holidays of TARGET; a new `GregorianCalendar` has no weekend until `setWeekend` is called.
+
+The [database](fimalib-db/README.md#conventions-of-swaps) has the usual conventions of swaps in euro, and [scripts](fimalib-marketdata/README.md#swaps) can use them to derive curves and to value swaps, FRAs, floating rate notes and bond futures.
 
 ### Bond futures
 

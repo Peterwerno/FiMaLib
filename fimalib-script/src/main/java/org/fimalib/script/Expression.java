@@ -18,6 +18,8 @@
  */
 package org.fimalib.script;
 
+import java.util.List;
+
 /**
  * A compiled formula. Numbers and booleans (0 or 1) are calculated as double
  * without creating objects, strings and dates as objects.
@@ -76,6 +78,14 @@ public abstract class Expression {
 
     public boolean isTrue(Frame frame) {
         return this.number(frame) != 0;
+    }
+
+    /**
+     * Calculates a list, which cannot be changed. Its elements are Double, Long,
+     * Boolean, String or LocalDate.
+     */
+    public List<?> list(Frame frame) {
+        return ((ScriptList) this.object(frame)).toJava();
     }
 
     /**
