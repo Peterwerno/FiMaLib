@@ -386,6 +386,157 @@
     </xs:complexType>
   </xs:element>
 
+  <xs:element name="optionValue" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="type" type="formula" use="required"/>
+      <xs:attribute name="style" type="formula" use="required"/>
+      <xs:attribute name="spot" type="formula" use="required"/>
+      <xs:attribute name="strike" type="formula" use="required"/>
+      <xs:attribute name="expiry" type="formula" use="required"/>
+      <xs:attribute name="volatility" type="formula" use="required"/>
+      <xs:attribute name="curve" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="curveSource" type="formula"/>
+      <xs:attribute name="curveQuality" type="formula"/>
+      <xs:attribute name="curveMaxAge" type="formula"/>
+      <xs:attribute name="dividendYield" type="formula"/>
+      <xs:attribute name="dividendDates" type="formula"/>
+      <xs:attribute name="dividends" type="formula"/>
+      <xs:attribute name="delta" type="name"/>
+      <xs:attribute name="gamma" type="name"/>
+      <xs:attribute name="vega" type="name"/>
+      <xs:attribute name="theta" type="name"/>
+      <xs:attribute name="rho" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="optionVolatility" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="type" type="formula" use="required"/>
+      <xs:attribute name="style" type="formula" use="required"/>
+      <xs:attribute name="spot" type="formula" use="required"/>
+      <xs:attribute name="strike" type="formula" use="required"/>
+      <xs:attribute name="expiry" type="formula" use="required"/>
+      <xs:attribute name="price" type="formula" use="required"/>
+      <xs:attribute name="curve" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="curveSource" type="formula"/>
+      <xs:attribute name="curveQuality" type="formula"/>
+      <xs:attribute name="curveMaxAge" type="formula"/>
+      <xs:attribute name="dividendYield" type="formula"/>
+      <xs:attribute name="dividendDates" type="formula"/>
+      <xs:attribute name="dividends" type="formula"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="capValue" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="convention" type="formula" use="required"/>
+      <xs:attribute name="type" type="formula" use="required"/>
+      <xs:attribute name="start" type="formula" use="required"/>
+      <xs:attribute name="end" type="formula" use="required"/>
+      <xs:attribute name="strike" type="formula" use="required"/>
+      <xs:attribute name="notional" type="formula" use="required"/>
+      <xs:attribute name="volatility" type="formula" use="required"/>
+      <xs:attribute name="volatilityType" type="formula" use="required"/>
+      <xs:attribute name="discountCurve" type="formula" use="required"/>
+      <xs:attribute name="forwardCurve" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="shift" type="formula"/>
+      <xs:attribute name="curveSource" type="formula"/>
+      <xs:attribute name="curveQuality" type="formula"/>
+      <xs:attribute name="curveMaxAge" type="formula"/>
+      <xs:attribute name="fixingDates" type="formula"/>
+      <xs:attribute name="fixings" type="formula"/>
+      <xs:attribute name="fixingSource" type="formula"/>
+      <xs:attribute name="delta" type="name"/>
+      <xs:attribute name="gamma" type="name"/>
+      <xs:attribute name="vega" type="name"/>
+      <xs:attribute name="theta" type="name"/>
+      <xs:attribute name="rho" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="capVolatility" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="convention" type="formula" use="required"/>
+      <xs:attribute name="type" type="formula" use="required"/>
+      <xs:attribute name="start" type="formula" use="required"/>
+      <xs:attribute name="end" type="formula" use="required"/>
+      <xs:attribute name="strike" type="formula" use="required"/>
+      <xs:attribute name="notional" type="formula" use="required"/>
+      <xs:attribute name="value" type="formula" use="required"/>
+      <xs:attribute name="volatilityType" type="formula" use="required"/>
+      <xs:attribute name="discountCurve" type="formula" use="required"/>
+      <xs:attribute name="forwardCurve" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="shift" type="formula"/>
+      <xs:attribute name="curveSource" type="formula"/>
+      <xs:attribute name="curveQuality" type="formula"/>
+      <xs:attribute name="curveMaxAge" type="formula"/>
+      <xs:attribute name="fixingDates" type="formula"/>
+      <xs:attribute name="fixings" type="formula"/>
+      <xs:attribute name="fixingSource" type="formula"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="swaptionValue" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="convention" type="formula" use="required"/>
+      <xs:attribute name="expiry" type="formula" use="required"/>
+      <xs:attribute name="strike" type="formula" use="required"/>
+      <xs:attribute name="notional" type="formula" use="required"/>
+      <xs:attribute name="payFixed" type="formula" use="required"/>
+      <xs:attribute name="volatility" type="formula" use="required"/>
+      <xs:attribute name="volatilityType" type="formula" use="required"/>
+      <xs:attribute name="discountCurve" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="start" type="formula"/>
+      <xs:attribute name="term" type="formula"/>
+      <xs:attribute name="end" type="formula"/>
+      <xs:attribute name="shift" type="formula"/>
+      <xs:attribute name="forwardCurve" type="formula"/>
+      <xs:attribute name="curveSource" type="formula"/>
+      <xs:attribute name="curveQuality" type="formula"/>
+      <xs:attribute name="curveMaxAge" type="formula"/>
+      <xs:attribute name="fixingDates" type="formula"/>
+      <xs:attribute name="fixings" type="formula"/>
+      <xs:attribute name="fixingSource" type="formula"/>
+      <xs:attribute name="forwardRate" type="name"/>
+      <xs:attribute name="delta" type="name"/>
+      <xs:attribute name="gamma" type="name"/>
+      <xs:attribute name="vega" type="name"/>
+      <xs:attribute name="theta" type="name"/>
+      <xs:attribute name="rho" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="swaptionVolatility" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="convention" type="formula" use="required"/>
+      <xs:attribute name="expiry" type="formula" use="required"/>
+      <xs:attribute name="strike" type="formula" use="required"/>
+      <xs:attribute name="notional" type="formula" use="required"/>
+      <xs:attribute name="payFixed" type="formula" use="required"/>
+      <xs:attribute name="value" type="formula" use="required"/>
+      <xs:attribute name="volatilityType" type="formula" use="required"/>
+      <xs:attribute name="discountCurve" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="start" type="formula"/>
+      <xs:attribute name="term" type="formula"/>
+      <xs:attribute name="end" type="formula"/>
+      <xs:attribute name="shift" type="formula"/>
+      <xs:attribute name="forwardCurve" type="formula"/>
+      <xs:attribute name="curveSource" type="formula"/>
+      <xs:attribute name="curveQuality" type="formula"/>
+      <xs:attribute name="curveMaxAge" type="formula"/>
+      <xs:attribute name="fixingDates" type="formula"/>
+      <xs:attribute name="fixings" type="formula"/>
+      <xs:attribute name="fixingSource" type="formula"/>
+      <xs:attribute name="forwardRate" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
   <xs:element name="conversionFactor" substitutionGroup="statement">
     <xs:complexType>
       <xs:attribute name="of" type="formula" use="required"/>

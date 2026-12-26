@@ -46,6 +46,9 @@ import org.fimalib.instrument.BondFuture;
 import org.fimalib.instrument.ConversionFactorMethod;
 import org.fimalib.instrument.DeliverableBond;
 import org.fimalib.instrument.FixedRateBond;
+import org.fimalib.instrument.option.ForwardOption;
+import org.fimalib.instrument.option.OptionType;
+import org.fimalib.instrument.option.Volatility;
 import org.fimalib.portfolio.BookingFile;
 import org.fimalib.portfolio.Grant;
 import org.fimalib.portfolio.PortfolioStore;
@@ -700,6 +703,81 @@ public class MarketDataTest {
         assertFails("overnight rate are not supported", () -> swaps("<floaterPrice convention='`EUR_ESTR_OIS`' start='d' maturity='date(`2030-01-01`)' "
                 + "settlement='date(`2026-12-28`)'" + BOTH_CURVES + "into='x'/>"));
         assertFails("has no rule for 2019-01-02", () -> run(1, "2019-01-02", null, SWAP_CURVES));
+    }
+
+    // ---- Options ----
+
+    @Test
+    public void testShareOptions() throws Exception {
+        String option = " type='`put`' style='`%s`' spot='100.0' strike='105' expiry='date(`2027-12-23`)' curve='estr' "
+                + "dividendDates='[date(`2027-05-12`), date(`2027-05-12`)]' dividends='[1.5, 0.5]' ";
+        double end = (double) swaps("<discountFactor of='estr' to='date(`2027-12-23`)' into='x'/>").get(0);
+        double dividend = 2 * (double) swaps("<discountFactor of='estr' to='date(`2027-05-12`)' into='x'/>").get(0);
+        ForwardOption expected = ForwardOption.calculate(OptionType.PUT, (100 - dividend) / end, 105, 1, Volatility.lognormal(0.25));
+
+        String value = "<optionValue" + option + "volatility='0.25' into='x' %s='y'/>";
+        assertValues(end * expected.value(), EPSILON, expected.delta(), EPSILON, swaps(value.formatted("european", "delta")));
+        assertEquals(end * expected.vega(), (double) swaps(value.formatted("european", "vega")).get(1), 1e-10);
+        double american = (double) swaps(value.formatted("american", "rho")).get(0);
+        assertTrue(american > end * expected.value() + 0.1);
+        for (String style : List.of("european", "american")) {
+            assertEquals(0.25, (double) swaps(value.formatted(style, "gamma")
+                    + "<optionVolatility" + option.formatted(style) + "price='x' into='y'/>").get(1), 1e-8);
+        }
+    }
+
+    @Test
+    public void testRateOptions() {
+        String swaption = " convention='`EUR_EURIBOR_6M`' expiry='date(`2027-12-23`)' term='5' strike='%s' notional='1e7' payFixed='%s' "
+                + "volatilityType='`normal`'" + BOTH_CURVES;
+        String value = "<swaptionValue" + swaption + "volatility='0.0075' into='x' %s='y'/>";
+        // At the money, the Bachelier formula only contains the volatility
+        double rate = (double) swaps(value.formatted("0.03", "true", "forwardRate")).get(1);
+        assertEquals((double) swaps("<swapRate convention='`EUR_EURIBOR_6M`' start='date(`2027-12-27`)' term='5'" + BOTH_CURVES + "into='x'/>").get(0), rate, 1e-15);
+        List<?> payer = swaps(value.formatted(rate, "true", "delta"));
+        assertEquals((double) payer.get(0), (double) payer.get(1) * 2 * 0.0075 / Math.sqrt(2 * Math.PI), 1e-6);
+
+        // Payer minus receiver is the swap
+        double swap = (double) swaps("<swapValue convention='`EUR_EURIBOR_6M`' start='date(`2027-12-27`)' end='date(`2032-12-27`)' rate='0.03' "
+                + "notional='1e7' payFixed='true'" + BOTH_CURVES + "into='x'/>").get(0);
+        assertEquals(swap, (double) swaps(value.formatted("0.03", "true", "rho")).get(0)
+                - (double) swaps(value.formatted("0.03", "false", "theta")).get(0), 1e-6);
+        assertEquals(0.0075, (double) swaps(value.formatted("0.03", "false", "gamma")
+                + "<swaptionVolatility" + swaption.formatted("0.03", "false") + "value='x' into='y'/>").get(1), 1e-10);
+
+        // The first period was fixed at 2.07%, above the strike
+        String cap = " convention='`EUR_EURIBOR_6M`' type='`cap`' start='date(`2026-09-15`)' end='date(`2030-03-15`)' strike='0.02' notional='1e7' "
+                + "volatilityType='`lognormal`' shift='0.03'" + BOTH_CURVES + "%s ";
+        String fixing = "fixingDates='[date(`2026-09-11`)]' fixings='[0.0207]'";
+        assertEquals(0.15, (double) swaps("<capValue" + cap.formatted(fixing) + "volatility='0.15' into='x'/>"
+                + "<capVolatility" + cap.formatted(fixing) + "value='x' into='y'/>").get(1), 1e-10);
+        assertFails("No fixing of Euribor 6M for 2026-09-11", () -> swaps("<capValue" + cap.formatted("") + "volatility='0.15' into='x'/>"));
+    }
+
+    @Test
+    public void testInvalidOptions() {
+        String option = "<optionValue type='`%s`' style='`european`' spot='100.0' strike='100' expiry='date(`%s`)' volatility='%s' curve='estr' into='x'/>";
+        assertFails("type must be call or put, but is cap", () -> swaps(option.formatted("cap", "2027-12-23", "0.2")));
+        assertFails("The option expired on 2026-12-01", () -> swaps(option.formatted("call", "2026-12-01", "0.2")));
+        assertFails("Invalid volatility: 0.0", () -> swaps(option.formatted("call", "2027-12-23", "0")));
+        assertFails("no rate for", () -> swaps(option.formatted("call", "2040-12-23", "0.2")));
+        assertFails("volatilityType must be lognormal or normal, but is black", () -> swaps("<swaptionValue convention='`EUR_ESTR_OIS`' "
+                + "expiry='date(`2027-12-23`)' term='5' strike='0.03' notional='1' payFixed='true' volatility='0.2' volatilityType='`black`' "
+                + "discountCurve='estr' into='x'/>"));
+        assertFails("need a term rate, not ESTR", () -> swaps("<capValue convention='`EUR_ESTR_OIS`' type='`cap`' start='date(`2027-12-23`)' "
+                + "end='date(`2030-12-23`)' strike='0.03' notional='1' volatility='0.2' volatilityType='`lognormal`'" + BOTH_CURVES + "into='x'/>"));
+    }
+
+    @Test
+    public void testOptionExample() throws IOException {
+        Map<String, Object> values = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                .compile(Files.readAllBytes(Path.of("examples/options.xml"))).run().values();
+        // Calculated with QuantLib 1.44.1
+        assertEquals(9.8802, (double) values.get("put"), 5e-4);
+        assertEquals(25.312, (double) values.get("impliedVolatility"), 2e-3);
+        assertEquals(118854.44, (double) values.get("cap"), 0.011);
+        assertEquals(121818.59, (double) values.get("swaption"), 0.011);
+        assertEquals(2.684, (double) values.get("swaptionForwardRate"), 1e-9);
     }
 
     // ---- Portfolios ----

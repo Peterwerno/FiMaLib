@@ -25,7 +25,7 @@ With a curve instead of a yield:
 
 ## Running a script
 
-[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. [swap-values.xml](examples/swap-values.xml) derives swap curves from invented quotes and values a swap and a floating rate note, it needs no import. [bund-future.xml](examples/bund-future.xml) finds the cheapest to deliver bond for the price of a future and needs `bunds` and `bund-prices`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). [portfolio-value.xml](examples/portfolio-value.xml) values a [portfolio](../fimalib-portfolio/README.md). See [fimalib-import](../fimalib-import/README.md).
+[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. [swap-values.xml](examples/swap-values.xml) derives swap curves from invented quotes and values a swap and a floating rate note, it needs no import. [options.xml](examples/options.xml) values an American option, a cap and a swaption with invented quotes, it needs no import either. [bund-future.xml](examples/bund-future.xml) finds the cheapest to deliver bond for the price of a future and needs `bunds` and `bund-prices`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). [portfolio-value.xml](examples/portfolio-value.xml) values a [portfolio](../fimalib-portfolio/README.md). See [fimalib-import](../fimalib-import/README.md).
 
     mvn package
     export FIMALIB_DB_URL=jdbc:mariadb://localhost/ FIMALIB_DB_USER=fimalib FIMALIB_DB_PASSWORD=... FIMALIB_USER_ID=...
@@ -79,6 +79,12 @@ Attributes in *italics* name variables that receive a result. They have to exist
 | `<fraValue convention start rate notional payFixed discountCurve forwardCurve>` *into parRate* | Calculates the present value of a forward rate agreement for one period of the reference rate. `parRate` is the forward rate |
 | `<floaterPrice convention start maturity margin settlement spread discountCurve forwardCurve>` *into accrued* | Calculates the clean price of a floating rate note per 100 nominal. `spread` is the spread over the zero rates, by default 0 |
 | `<floaterSpread convention start maturity margin settlement price discountCurve forwardCurve>` *into accrued* | Calculates the spread over the zero rates of a clean price |
+| `<optionValue type style spot strike expiry volatility curve dividendYield dividendDates dividends>` *into delta gamma vega theta rho* | Calculates the value of an [option](#options) on one share |
+| `<optionVolatility type style spot strike expiry price curve dividendYield dividendDates dividends>` *into* | Calculates the volatility of a price |
+| `<capValue convention type start end strike notional volatility volatilityType shift discountCurve forwardCurve>` *into delta gamma vega theta rho* | Calculates the present value of a cap or floor |
+| `<capVolatility convention type start end strike notional value volatilityType shift discountCurve forwardCurve>` *into* | Calculates the volatility of a present value, the same for all periods |
+| `<swaptionValue convention expiry start term end strike notional payFixed volatility volatilityType shift discountCurve forwardCurve>` *into forwardRate delta gamma vega theta rho* | Calculates the present value of a European swaption. Either `term` in years or `end` of the swap is needed |
+| `<swaptionVolatility convention expiry start term end strike notional payFixed value volatilityType shift discountCurve forwardCurve>` *into forwardRate* | Calculates the volatility of a present value |
 | `<conversionFactor of delivery method notionalCoupon>` *into* | Calculates the conversion factor of a bond for a [future](#bond-futures) |
 | `<cheapestToDeliver bonds prices delivery method notionalCoupon futurePrice repoRate>` *into factor impliedRepo grossBasis fairPrice* | Finds the cheapest to deliver bond of a future |
 | `<portfolio name>` *into currency* | Finds a [portfolio](#portfolios) you may read by its name or its number as a text |
@@ -138,6 +144,23 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 - **Between the quotes** the zero rates (continuous, Act/365) are interpolated linearly. They are constant before the first quote, after the last one the script fails.
 - **Fixings** are needed for each period that has begun. They are read from the time series `fixing` of the reference rate, `fixingSource` chooses the source. Instead, `fixingDates` and `fixings` can provide them. A missing fixing is an error and never replaced. For overnight rates, the date is the start of the night and not the day of publication.
 - **Settlement of notes:** `settlement` has to be given, because it differs between markets.
+
+### Options
+
+```xml
+<optionValue type="'put'" style="'american'" spot="price" strike="100.0" expiry="date('2027-12-17')" volatility="0.25" curve="curve"
+             dividendDates="[date('2027-05-12')]" dividends="[2.0]" into="value" delta="delta"/>
+<swaptionValue convention="'EUR_EURIBOR_6M'" expiry="date('2027-12-23')" term="5" strike="0.0275" payFixed="true" notional="1e7"
+               volatility="0.0075" volatilityType="'normal'" discountCurve="estr" forwardCurve="euribor" into="value"/>
+```
+
+- **All values** are those of the holder. The sensitivities (Greeks) are derivatives: divide `vega` and `rho` by 100 for one percentage point and by 10,000 for one basis point. `theta` is the change of the value until the next calendar day.
+- **Shares:** `type` is `'call'` or `'put'`, `style` is `'european'` or `'american'`. `spot` is the price on the trade date, e.g. from `quote`. `curve` must have the currency of the share, this is not checked. `volatility` can come from the command `volatility`, but the past only gives an estimate.
+- **Dividends:** `dividendDates` are ex dates and `dividends` the expected amounts for one share. They are not read from the database. `dividendYield` is a continuous rate per year and fits better to an index. For an index that contains the dividends, such as the DAX, leave both out.
+- **Caps and floors:** `type` is `'cap'` or `'floor'`. All periods from `start` to `end` belong to the cap. For a new cap, `start` is usually the beginning of the second period, because the rate of the first one is already known.
+- **Swaptions:** `payFixed="true"` is the right to pay the fixed rate `strike`. The swap begins at the usual time after `expiry`, unless `start` is given. `forwardRate` is the fixed rate at which the swap is worth nothing, `delta` and `gamma` refer to it.
+- **`volatilityType`** has to be given for caps, floors and swaptions: `'normal'` for a volatility in units of the rate (0.0075 for 75 basis points), `'lognormal'` for a relative one (0.2 for 20%). `shift` is added to the rates in the lognormal model, so that they can be negative, e.g. 0.03.
+- **Curves, conventions and fixings** work as for [swaps](#swaps). Swaptions follow the rule of their expiry date.
 
 ### Bond futures
 
@@ -231,7 +254,8 @@ The result of a script names every source it got data from, each one once: `Scri
 
 - Curves with cubic splines and histories of curves are not supported yet.
 - There is no source for swap rates, fixings of ESTR and Euribor, repo rates and exchange rates: scripts need them as inputs, or fixings as own time series in the database. Prices of futures have to be imported from own files.
-- Swaps are limited to fixed against ESTR, Euribor 3M or Euribor 6M. Basis and currency swaps, amortising notionals, floating rate notes with ESTR, floors and curves with cubic splines from swap rates are missing in scripts.
+- Swaps are limited to fixed against ESTR, Euribor 3M or Euribor 6M. Basis and currency swaps, amortising notionals, floating rate notes with ESTR or a floor, and curves with cubic splines from swap rates are missing in scripts.
+- Volatilities have to be given, there is no source for them. Each option has one volatility, without a surface or a smile. Options cannot be booked in portfolios yet.
 - The deliverable bonds of a future have to be chosen by the user.
 - Shares cannot be chosen by venue or with a `selection`, and `quality` covers their prices only, not dividends and splits. The risk free rate cannot follow a curve over time.
 - Single trades (`tblPriceObservations`) and results of auctions cannot be read yet.

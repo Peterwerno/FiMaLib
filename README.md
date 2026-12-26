@@ -7,7 +7,7 @@ Financial Mathematics Library – the open source financial maths library and ma
 | Module | Contents |
 | --- | --- |
 | `fimalib-calc` | Numbers, matrices, formula parser, calendars and holiday rules, daycount conventions |
-| `fimalib-instrument` | Yield curves (linear, cubic splines, Svensson) and valuation of fixed rate bonds and bills with a yield or a zero curve, forward rates, swaps, FRAs and floating rate notes with separate curves for discounting and forward rates, bond futures, market conventions, volatility, correlation, beta and alpha of shares |
+| `fimalib-instrument` | Yield curves (linear, cubic splines, Svensson) and valuation of fixed rate bonds and bills with a yield or a zero curve, forward rates, swaps, FRAs and floating rate notes with separate curves for discounting and forward rates, bond futures, options on shares, caps, floors and swaptions with their Greeks, market conventions, volatility, correlation, beta and alpha of shares |
 | `fimalib-script` | [XML based script language](fimalib-script/README.md) with formulas, lists, loops, procedures and error handling |
 | `fimalib-simulation` | Monte Carlo simulation as a building block of the script language |
 | `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB, reading bonds and swaps with their market conventions |
@@ -128,6 +128,30 @@ double fairPrice = bundFuture.getFairPrice(deliverableBonds, settlement, repoRat
 
 The deliverable bonds have to be given with their prices. The notional coupon is 6%, for Euro-Buxl futures 4%. CBOT needs `CBOT_MONTHS` for the futures on notes of 2, 3 and 5 years and `CBOT_QUARTERS` for all longer ones.
 
+### Options
+
+Options on shares can be European or American, with dividends as amounts or as a yield (package `org.fimalib.instrument.option`):
+
+```java
+ShareMarket share = new ShareMarket(100.0, curve, 0.0, Map.of(LocalDate.of(2027, 5, 12), 2.0));
+ShareOption put = new ShareOption(OptionType.PUT, ExerciseStyle.AMERICAN, 100.0, LocalDate.of(2027, 12, 17));
+
+OptionValuation result = put.getValue(share, 0.25);
+double delta = result.delta();
+double implied = put.getImpliedVolatility(share, 10.0);
+```
+
+Caps, floors and swaptions use the same `RateMarket` as swaps. Their volatility always comes with its model, Black (`lognormal`, `shiftedLognormal`) or Bachelier (`normal`):
+
+```java
+CapFloor cap = new CapFloor(OptionType.CALL, new FloatingLeg(eur, 10_000_000, euribor, 0.0, schedule), 0.03);
+double value = cap.getValue(market, Volatility.normal(0.0075)).value();
+
+// The right to enter into the swap, here as the payer of the fixed rate
+Swaption swaption = new Swaption(payer, expiry);
+Volatility implied = swaption.getImpliedVolatility(market, 250_000, Volatility.shiftedLognormal(0.2, 0.03));
+```
+
 Rates and yields are decimal numbers (0.022 = 2.2%), prices are per 100 nominal.
 
 Market conventions choose the settlement date and the yield formula from the trade date, see [fimalib-db](fimalib-db/README.md#market-conventions).
@@ -142,11 +166,18 @@ Market conventions choose the settlement date and the yield formula from the tra
 - A term rate is projected for the interest period itself. Rates that were fixed before the valuation date have to be given; a missing fixing or forward curve is an error and never replaced by another value.
 - Swaps, FRAs and floating rate notes agree with QuantLib 1.44.1 to within 0.01 for a notional of 10 million, see `InterestRateSwapTest`.
 
+- **Greeks** are for the holder. Delta, gamma, vega and rho are derivatives: divide vega and rho by 100 for one percentage point and by 10,000 for one basis point. Theta is the change of the value until the next calendar day, if rates develop as the forward rates. For caps, floors and swaptions, delta and gamma are for the forward rate and rho is for the discount curve only.
+- **Dividends** given as amounts are subtracted from the price of the share with their present value, and the volatility applies to the rest (escrowed dividends). Volatilities of other programs with another dividend model differ a little.
+- **Options agree with QuantLib 1.44.1:** European options, caps, floors and swaptions to within rounding, American options to within 0.0005 for a share price of 100, see `ShareOptionTest` and `RateOptionTest`. The rho of American options is less accurate, to within 0.1.
+
 ## Known issues
 
 - The formula parser in `fimalib-calc` does not support scientific notation: `1e-3` is evaluated as -2 instead of 0.001. The script language has a parser of its own without this error.
 - The fair price of a bond future does not include the options of the seller, i.e. to choose another bond or, for CBOT, the day of delivery.
-- Not supported yet: swaps in two currencies, changing notionals, caps and floors (also the floor at 0% of many floating rate notes), and overnight rates with a lookback or a lockout, as in many notes with SOFR or €STR.
+- Not supported yet: swaps in two currencies, changing notionals, the floor at 0% of many floating rate notes, and overnight rates with a lookback or a lockout, as in many notes with SOFR or €STR.
+
+- Each option has one volatility. There are no volatility surfaces or smiles, and no source for volatilities.
+- Not supported yet: options on futures, caps and floors on overnight rates, Bermudan swaptions, swaptions settled with the par yield, and options in portfolios and in the database.
 
 ## License
 

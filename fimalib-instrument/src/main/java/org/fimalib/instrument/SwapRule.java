@@ -23,10 +23,11 @@ import java.util.Currency;
 import java.util.Objects;
 import org.fimalib.calc.cal.Calendar;
 import org.fimalib.calc.cal.daycount.DaycountConvention;
+import org.fimalib.instrument.option.OptionType;
 
 /**
  * The usual terms of swaps with one reference rate in a period of time. They
- * are also used for FRAs and floating rate notes with this rate.
+ * are also used for FRAs, floating rate notes, caps and floors with this rate.
  * 
  * @param currency the currency
  * @param index the reference rate of the floating leg
@@ -124,6 +125,21 @@ public record SwapRule(Currency currency, RateIndex index, int tenorMonths, int 
         if(this.index.isOvernight()) throw new IllegalArgumentException("Floating rate notes with an overnight rate are not supported: " + this.index.getName());
 
         return new FloatingRateNote(this.currency, this.index, margin, this.createSchedule(start, maturity, this.floatingFrequency, 0));
+    }
+
+    /**
+     * Creates a cap or a floor on the reference rate.
+     * 
+     * @param type (OptionType) CALL for a cap, PUT for a floor
+     * @param start (LocalDate) the start of the first period
+     * @param end (LocalDate) the end date, before it is moved to a business day
+     * @param strike (double) the agreed rate, e.g. 0.03 for 3%
+     * @param notional (double) the notional
+     * @return the cap or floor (CapFloor)
+     */
+    public CapFloor createCapFloor(OptionType type, LocalDate start, LocalDate end, double strike, double notional) {
+        return new CapFloor(type, new FloatingLeg(this.currency, notional, this.index, 0.0,
+                this.createSchedule(start, end, this.floatingFrequency, this.paymentLag)), strike);
     }
 
     private PaymentSchedule createSchedule(LocalDate start, LocalDate end, int frequency, int lag) {

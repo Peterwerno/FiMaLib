@@ -65,7 +65,7 @@ final class SwapCommands {
     }
 
     /** Provides the curves, and the fixings a contract needs */
-    private interface MarketReader {
+    interface MarketReader {
         /**
          * @param schedule the periods of the reference rate
          */
@@ -261,7 +261,7 @@ final class SwapCommands {
         return calculate(() -> data.readSwapConvention(convention).getRule(date));
     }
 
-    private MarketReader marketReader(ScriptElement element, ScriptCompiler compiler) {
+    MarketReader marketReader(ScriptElement element, ScriptCompiler compiler) {
         Function<Frame, CurveFilter> discount = this.curveFilter(element, compiler, "discountCurve");
         Function<Frame, CurveFilter> forward = this.curveFilter(element, compiler, "forwardCurve");
         Expression fixingDates = compiler.formula(element, "fixingDates", Type.DATE_LIST);
@@ -327,7 +327,7 @@ final class SwapCommands {
         return calculate(() -> curve.toZeroCurve(tradeDate));
     }
 
-    private static int months(double years) {
+    static int months(double years) {
         double months = years * 12;
         long whole = Math.round(months);
         if (!(whole > 0) || whole > 1200 || Math.abs(months - whole) > 1e-6) {
