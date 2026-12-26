@@ -56,7 +56,7 @@ Attributes in *italics* name variables that receive a result. They have to exist
 | Element | Meaning |
 | --- | --- |
 | `<instrument code>` or `<instrument name>` *into* | Finds the number of an instrument by one of its codes, such as the ISIN, or by its exact name |
-| `<bonds country currency maturityFrom maturityTo source>` *into* | Finds bonds that are outstanding on the trade date, in the order of their maturity. All criteria are optional. Bonds that FiMaLib cannot value are left out |
+| `<bonds country currency maturityFrom maturityTo source>` *into* | Finds bonds that are outstanding on the trade date, in the order of their maturity. All criteria are optional. `country` is the code of the issuer's country, or `'SNAT'` for supranational issuers. Needs schema 1.9.0. Bonds that FiMaLib cannot value are left out |
 | `<bond of source>` *name currency coupon start maturity* | Reads the terms of a bond |
 | `<quote of maxAge ...>` *into date* | Reads the price for the trade date. With `maxAge`, the latest price of up to that many calendar days before is used, if there is none for the trade date |
 | `<quotes of from to ...>` *dates values* | Reads the prices of a period into two lists. Without `to` it ends on the trade date |
