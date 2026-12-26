@@ -648,6 +648,16 @@
       <xs:attribute name="fixingDates" type="formula"/>
       <xs:attribute name="fixings" type="formula"/>
       <xs:attribute name="fixingSource" type="formula"/>
+      <xs:attribute name="volatilityOf" type="formula"/>
+      <xs:attribute name="volatilities" type="formula"/>
+      <xs:attribute name="volatilityTypes" type="formula"/>
+      <xs:attribute name="shifts" type="formula"/>
+      <xs:attribute name="optionCurves" type="formula"/>
+      <xs:attribute name="dividendInstruments" type="formula"/>
+      <xs:attribute name="dividendDates" type="formula"/>
+      <xs:attribute name="dividends" type="formula"/>
+      <xs:attribute name="yieldInstruments" type="formula"/>
+      <xs:attribute name="dividendYields" type="formula"/>
       <xs:attribute name="instruments" type="name"/>
       <xs:attribute name="names" type="name"/>
       <xs:attribute name="kinds" type="name"/>
@@ -659,6 +669,11 @@
       <xs:attribute name="values" type="name"/>
       <xs:attribute name="currencies" type="name"/>
       <xs:attribute name="baseValues" type="name"/>
+      <xs:attribute name="deltas" type="name"/>
+      <xs:attribute name="gammas" type="name"/>
+      <xs:attribute name="vegas" type="name"/>
+      <xs:attribute name="thetas" type="name"/>
+      <xs:attribute name="rhos" type="name"/>
       <xs:attribute name="messages" type="name"/>
     </xs:complexType>
   </xs:element>

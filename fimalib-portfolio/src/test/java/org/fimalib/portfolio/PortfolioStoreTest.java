@@ -80,6 +80,8 @@ public class PortfolioStoreTest {
             INSERT INTO fimalib_static.tblLegPeriods (pkfkInstrumentID,pkfkDataSourceID,pkfkLegNumber,pkStartDate,fldRateKind,fldRate) VALUES
                 (1010,1,1,'2025-02-15','fixed',0.025),(1011,1,1,'2025-02-15','zero',NULL);
             INSERT INTO fimalib_static.tblShares (pkfkInstrumentID,pkfkDataSourceID,fkCurrencyID) VALUES (1012,1,1002);
+            INSERT INTO fimalib_static.tblReferenceRates (pkfkInstrumentID,fldRateKind,fkCurrencyID,fldUnit)
+            SELECT 1014, 'equityIndex', pkfkInstrumentID, 'index' FROM fimalib_static.tblCurrencies WHERE fldISOCode = 'EUR';
             INSERT INTO fimalib_static.tblContracts (pkfkInstrumentID,fldContractKind,fkCurrencyID,fldEndDate,fldMultiplier)
             SELECT 1013, 'future', pkfkInstrumentID, '2027-03-08', 1000 FROM fimalib_static.tblCurrencies WHERE fldISOCode = 'EUR';
             """;
@@ -99,7 +101,7 @@ public class PortfolioStoreTest {
         assertEquals(0, number("SELECT count(*) FROM information_schema.schemata WHERE schema_name LIKE 'fimalib%'"),
                 "The test server already has a FiMaLib database");
         installed = true;
-        for (int minor = 0; minor <= 7; minor++) {
+        for (int minor = 0; minor <= 8; minor++) {
             try (InputStream in = PortfolioStoreTest.class.getResourceAsStream("/org/fimalib/db/schema-1." + minor + ".0.sql")) {
                 run(new String(in.readAllBytes(), StandardCharsets.UTF_8));
             }
@@ -395,7 +397,99 @@ public class PortfolioStoreTest {
         assertFails("No convention for swaps NONE", () -> load(id, contracts.replace("EUR_EURIBOR_6M", "NONE").replace("2033,", "2034,")));
         assertFails("The end is missing", () -> load(id, "name,kind,convention,start,rate,payfixed\nA,swap,EUR_EURIBOR_6M,2024-03-15,0.02,true\n"));
         assertFails("payfixed must be", () -> load(id, "name,kind,convention,start,rate\nA,swap,EUR_EURIBOR_6M,2024-03-15,0.02\n"));
-        assertFails("must be swap, fra or floater", () -> load(id, "name,kind,convention,start\nA,future,EUR_EURIBOR_6M,2024-03-15\n"));
+        assertFails("must be swap, fra, floater, option", () -> load(id, "name,kind,convention,start\nA,future,EUR_EURIBOR_6M,2024-03-15\n"));
+    }
+
+    private static final String OPTIONS = """
+            name,kind,convention,start,end,payfixed,underlying,type,style,premium,strike,expiry,multiplier
+            Share put,option,,,,,SHARE,put,american,,45,2027-06-18,100
+            Index call,option,,,,,INDEX,call,european,,20000,2027-06-18,5
+            Bund call,option,,,,,FGBL,call,american,margined,131,2027-02-19,
+            Bund put,option,,,,,FGBL,put,european,upfront,130,2027-02-19,1000
+            Cap 2031,cap,EUR_EURIBOR_6M,2027-06-28,2031-12-28,,,,,,0.03,,
+            Floor 2031,floor,EUR_EURIBOR_6M,2027-06-28,2031-12-28,,,,,,0.01,,
+            Payer 1y5y,swaption,EUR_EURIBOR_6M,,2032-12-28,true,,,,,0.0275,2027-12-23,
+            """;
+
+    @Test
+    public void testOptions() throws SQLException {
+        long id = this.owner.create("Options", "real", "EUR", null);
+        assertEquals(new BookingFile.Result(7, 0), load(id, OPTIONS));
+        assertEquals(new BookingFile.Result(0, 7), load(id, OPTIONS));
+        assertFails("already has a different contract Share put", () -> load(id, OPTIONS.replace(",45,", ",46,")));
+        assertFails("already has a different contract Cap 2031", () -> load(id, OPTIONS.replace("0.03,", "0.031,")));
+
+        load(id, """
+                date,settlement,kind,instrument,quantity,price,fees,amount,reference
+                2026-12-01,2026-12-02,buy,Share put,3,2.5,4,,1
+                2026-12-01,,sell,Index call,2,300,,,2
+                2026-12-01,,buy,Bund call,5,0.8,,,3
+                2026-12-01,,buy,Bund put,1,0.5,,,4
+                2026-12-01,,buy,Cap 2031,1000000,,,-9000,5
+                2026-12-01,,sell,Floor 2031,1000000,,,2000,6
+                2026-12-01,,buy,Payer 1y5y,1000000,,,-15000,7
+                2026-12-02,,margin,Bund call,,,,150,8
+                2026-12-03,,expiry,Index call,2,,,,9
+                2026-12-03,,exercise,Share put,-1,,,,10
+                2026-12-03,,exercise,Payer 1y5y,-1000000,,,12000,11
+                2026-12-03,,exercise,Bund call,-2,,,,12
+                """);
+        Positions positions = Positions.of(this.owner.readBookings(id, TODAY, null), TODAY);
+        assertEquals("Share put 2, Bund call 3, Bund put 1, Cap 2031 1000000, Floor 2031 -1000000", describe(positions));
+        // Share in US dollars: 3 x 100 x 2.5 + 4
+        assertAmount("-754", positions.cash().get("USD"));
+        // 2 x 5 x 300 - 500 - 9000 + 2000 - 15000 + 150 + 12000, nothing for the margined option
+        assertAmount("-7350", positions.cash().get("EUR"));
+
+        Holding swaption = this.owner.readBookings(id, TODAY, null).get(6).holding();
+        // Two business days after the expiry, without the Christmas holidays
+        assertEquals(LocalDate.of(2027, 12, 27), this.owner.readContract(id, swaption.id()).start());
+        assertEquals(0, number("SELECT count(*) FROM fimalib_static.tblInstruments WHERE fldDescription IN ('Share put', 'Cap 2031')"));
+    }
+
+    @Test
+    public void testInvalidOptions() throws SQLException {
+        long id = this.owner.create("Options", "real", "EUR", null);
+        String heading = "name,kind,convention,start,end,rate,payfixed,underlying,type,style,premium,strike,expiry,multiplier\n";
+        String[][] lines = {
+            {"A,option,,,,,,NONE,put,american,,45,2027-06-18,100", "No underlying with the code NONE"},
+            {"A,option,,,,,,BOND,put,american,,45,2027-06-18,100", "must be a share, an equity index or a future"},
+            {"A,option,,,,,,SHARE,put,american,,45,2027-06-18,", "The multiplier is missing"},
+            {"A,option,,,,,,SHARE,put,american,margined,45,2027-06-18,100", "Only options on futures have a margined premium"},
+            {"A,option,,,,,,SHARE,put,bermudan,,45,2027-06-18,100", "The style must be european or american, but is bermudan"},
+            {"A,option,,,,,,SHARE,,american,,45,2027-06-18,100", "The type must be call or put"},
+            {"A,option,,,,,,SHARE,put,american,,0,2027-06-18,100", "greater than 0"},
+            {"A,option,,,,,,FGBL,put,american,,130,2027-02-19,", "The premium must be upfront or margined"},
+            {"A,option,,,,,,FGBL,put,american,margined,130,2027-02-19,100", "must be that of the future"},
+            {"A,option,,,,,,FGBL,put,american,margined,130,2027-03-19,", "after the last trading day"},
+            {"A,option,EUR_EURIBOR_6M,,,,,SHARE,put,american,,45,2027-06-18,100", "An option has no convention"},
+            {"A,cap,EUR_EURIBOR_6M,2027-06-28,2031-12-28,,,,,,,,,", "The strike is missing"},
+            {"A,cap,EUR_ESTR_OIS,2027-06-28,2031-12-28,,,,,,,0.03,,", "need a term rate"},
+            {"A,cap,EUR_EURIBOR_6M,2027-06-28,,,,,,,,0.03,,", "The end is missing"},
+            {"A,cap,EUR_EURIBOR_6M,2027-06-28,2031-12-28,,,,,,,0.03,2027-01-01,", "caps and floors have none"},
+            {"A,cap,EUR_EURIBOR_6M,2027-06-28,2031-12-28,0.02,,,,,,0.03,,", "no rate"},
+            {"A,swaption,EUR_EURIBOR_6M,,2032-12-28,,true,,,,,0.03,,", "A swaption needs an expiry"},
+            {"A,swaption,EUR_EURIBOR_6M,,2032-12-28,,,,,,,0.03,2027-12-23,", "payfixed must be"},
+            {"A,swaption,EUR_EURIBOR_6M,2027-12-01,2032-12-28,,true,,,,,0.03,2027-12-23,", "before the option expires"},
+            {"A,swap,EUR_EURIBOR_6M,2027-12-01,2032-12-28,0.02,true,,,,,0.03,,", "Only options have a strike"},
+        };
+        for (String[] line : lines) assertFails(line[1], () -> load(id, heading + line[0] + "\n"));
+
+        load(id, OPTIONS);
+        String bookings = "date,kind,instrument,quantity,price,amount,reference\n";
+        lines = new String[][] {
+            {"2026-12-01,buy,Share put,3,,,1", "The price is missing"},
+            {"2026-12-01,buy,Share put,3,2.5,-7.5,1", "The amount should be -750.00"},
+            {"2026-12-01,buy,Cap 2031,1000000,,,1", "Enter the premium, or 0"},
+            {"2026-12-01,margin,Bund put,,,100,1", "does not fit"},
+            {"2026-12-01,interest,Payer 1y5y,,,100,1", "does not fit"},
+            {"2026-12-01,exercise,Cap 2031,-1000000,,,1", "does not fit"},
+            {"2026-12-01,exercise,Bund call,-1,,100,1", "no money is moved"},
+            {"2026-12-01,expiry,Share put,-1,,100,1", "no money is moved"},
+            {"2026-12-01,expiry,Share put,,,,1", "The change of the quantity is missing"},
+            {"2026-12-01,deposit,Bund call,1,,,1", "The price is missing"},
+        };
+        for (String[] line : lines) assertFails(line[1], () -> load(id, bookings + line[0] + "\n"));
     }
 
     // ---- Program ----

@@ -185,7 +185,7 @@ Market conventions choose the settlement date and the yield formula from the tra
 - Not supported yet: swaps in two currencies, changing notionals, the floor at 0% of many floating rate notes, and overnight rates with a lookback or a lockout, as in many notes with SOFR or €STR.
 
 - Each option has one volatility. There are no volatility surfaces or smiles, and no source for volatilities.
-- Not supported yet: caps and floors on overnight rates, Bermudan swaptions, swaptions settled with the par yield, and options in portfolios and in the database.
+- Not supported yet: caps and floors on overnight rates, Bermudan swaptions and swaptions settled with the par yield.
 
 ## License
 

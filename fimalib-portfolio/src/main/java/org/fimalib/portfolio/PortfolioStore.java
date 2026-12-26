@@ -39,7 +39,11 @@ import org.fimalib.db.BondReader;
 import org.fimalib.db.SwapConventionReader;
 import org.fimalib.instrument.SwapConvention;
 import org.fimalib.instrument.SwapRule;
+import org.fimalib.instrument.Swaption;
 import org.fimalib.instrument.ValuationException;
+import org.fimalib.instrument.option.ExerciseStyle;
+import org.fimalib.instrument.option.OptionType;
+import org.fimalib.instrument.option.PremiumStyle;
 
 /**
  * Reads and changes the portfolios of one user. Every method checks the access
@@ -56,6 +60,8 @@ public final class PortfolioStore {
     private static final int TYPE_SWAP = 23;
     private static final int TYPE_FRA = 26;
     private static final int TYPE_FLOATER = 27;
+    private static final int TYPE_OPTION = 28;
+    private static final int TYPE_RATE_OPTION = 29;
     private static final int TYPE_PORTFOLIO = 30;
     private static final int SCALE = 12;
 
@@ -240,8 +246,11 @@ public final class PortfolioStore {
     // ---- Instruments and contracts ----
 
     /**
-     * Adds a swap, FRA or floating rate note to a portfolio. It is only visible
+     * Adds a contract to a portfolio, anything but a future. It is only visible
      * with this portfolio. Writes to the database.
+     * 
+     * The start of a swaption is the usual one if it is missing, and the
+     * multiplier of an option on a future that of the future.
      * 
      * @return true if it is new, false if the portfolio already has the same one
      */
@@ -249,56 +258,162 @@ public final class PortfolioStore {
         this.getWritable(portfolioId);
         checkName(contract.name());
         InstrumentKind kind = contract.kind();
+        if (kind == InstrumentKind.OPTION) return this.addOption(portfolioId, contract);
         if (!kind.isAgreement() && kind != InstrumentKind.FLOATER) {
-            throw new PortfolioException("A contract must be a swap, fra or floater. Futures are imported with their prices");
+            throw new PortfolioException("A contract must be a swap, fra, floater, option, cap, floor or swaption. "
+                    + "Futures are imported with their prices");
+        }
+        check(kind.isRateOption() == (contract.option() != null), "Only options have a strike");
+        check(contract.option() == null || (contract.option().expiry() != null) == (kind == InstrumentKind.SWAPTION),
+                "A swaption needs an expiry, caps and floors have none");
+        if (kind == InstrumentKind.SWAPTION && contract.start() == null) {
+            LocalDate expiry = contract.option().expiry();
+            contract = new Contract(contract.name(), kind, contract.convention(), this.rule(contract.convention(), expiry).getSpotDate(expiry),
+                    contract.end(), contract.rate(), contract.spread(), contract.payFixed(), contract.multiplier(), contract.option());
         }
         if (contract.start() == null) throw new PortfolioException("The start is missing");
         if ((contract.end() == null) != (kind == InstrumentKind.FRA)) {
             throw new PortfolioException(kind == InstrumentKind.FRA ? "The end of a FRA follows from its reference rate" : "The end is missing");
         }
 
-        List<Long> known = this.contractIds(portfolioId, contract.name());
-        if (!known.isEmpty()) {
-            if (this.readContract(portfolioId, known.get(0)).equals(contract)) return false;
-            throw new PortfolioException("The portfolio already has a different contract " + contract.name());
-        }
+        if (this.isKnown(portfolioId, contract)) return false;
 
         SwapRule rule = this.checkTerms(contract);
         long id = this.insertInstrument(switch (kind) {
             case SWAP -> TYPE_SWAP;
             case FRA -> TYPE_FRA;
+            case CAP, FLOOR, SWAPTION -> TYPE_RATE_OPTION;
             default -> TYPE_FLOATER;
         }, switch (kind) {
             case SWAP -> "Swap";
             case FRA -> "Forward rate agreement";
+            case CAP, FLOOR, SWAPTION -> "Cap, floor or swaption";
             default -> "Floating rate note";
         });
-        boolean fixed = kind.isAgreement();
+        boolean fixed = kind == InstrumentKind.SWAP || kind == InstrumentKind.FRA;
+        OptionTerms option = contract.option();
         this.execute("""
                 INSERT INTO fimalib_static.tblContracts (pkfkInstrumentID, fkPortfolioID, fldContractName, fldContractKind, fkCurrencyID,
-                    fkConventionID, fldStartDate, fldEndDate, fldRate, fldSpread, fldPayFixed)
-                SELECT ?, ?, ?, ?, ?, pkConventionID, ?, ?, ?, ?, ? FROM fimalib_static.tblConventions WHERE fldConventionCode = ?""",
+                    fkConventionID, fldStartDate, fldEndDate, fldRate, fldSpread, fldPayFixed, fldStrike, fldExpiryDate)
+                SELECT ?, ?, ?, ?, ?, pkConventionID, ?, ?, ?, ?, ?, ?, ? FROM fimalib_static.tblConventions WHERE fldConventionCode = ?""",
                 id, portfolioId, contract.name(), kind.name().toLowerCase(Locale.ROOT),
                 this.currencyId(rule.currency().getCurrencyCode()), contract.start(), contract.end(),
-                fixed ? decimal(contract.rate()) : null, decimal(contract.spread()), fixed ? contract.payFixed() : null, contract.convention());
+                fixed ? decimal(contract.rate()) : null, decimal(contract.spread()),
+                fixed || kind == InstrumentKind.SWAPTION ? contract.payFixed() : null, option == null ? null : decimal(option.strike()),
+                option == null ? null : option.expiry(), contract.convention());
 
         return true;
     }
 
-    /** Creates the contract once, so that wrong terms are noticed before the valuation. */
-    private SwapRule checkTerms(Contract contract) throws SQLException {
-        if (contract.convention() == null) throw new PortfolioException("The convention is missing");
-        SwapConvention convention = this.conventions.readConvention(contract.convention());
-        if (convention == null) throw new PortfolioException("No convention for swaps " + contract.convention());
+    private boolean isKnown(long portfolioId, Contract contract) throws SQLException {
+        List<Long> known = this.contractIds(portfolioId, contract.name());
+        if (known.isEmpty()) return false;
+        if (this.readContract(portfolioId, known.get(0)).equals(contract)) return true;
+
+        throw new PortfolioException("The portfolio already has a different contract " + contract.name());
+    }
+
+    /** Adds an option on a share, an index or a future. */
+    private boolean addOption(long portfolioId, Contract contract) throws SQLException {
+        OptionTerms terms = contract.option();
+        check(terms != null && terms.underlying() != null, "The underlying is missing");
+        check(contract.convention() == null && contract.start() == null && contract.end() == null && contract.rate() == 0
+                && contract.spread() == 0 && !contract.payFixed(), "An option has no convention, start, end, rate, spread and payfixed");
+        check(terms.type() != null && terms.style() != null && terms.premium() != null && terms.expiry() != null,
+                "Type, style, premium or expiry is missing");
+        check(terms.strike() > 0, "The strike must be greater than 0");
+
+        OptionTerms.Underlying underlying = terms.underlying();
+        double multiplier = contract.multiplier();
+        if (underlying.kind() == OptionTerms.UnderlyingKind.FUTURE) {
+            check(multiplier == 0 || multiplier == underlying.multiplier(), "The multiplier must be that of the future");
+            multiplier = underlying.multiplier();
+            check(!terms.expiry().isAfter(underlying.lastTradingDay()), "The option expires after the last trading day of the future");
+        }
+        else check(!terms.isMargined(), "Only options on futures have a margined premium");
+        check(multiplier > 0, "The multiplier is missing, i.e. the number of shares for one option");
+
+        Contract complete = new Contract(contract.name(), contract.kind(), null, null, null, 0, 0, false, multiplier, terms);
+        if (this.isKnown(portfolioId, complete)) return false;
+
+        long id = this.insertInstrument(TYPE_OPTION, "Option");
+        this.execute("""
+                INSERT INTO fimalib_static.tblContracts (pkfkInstrumentID, fkPortfolioID, fldContractName, fldContractKind, fkCurrencyID,
+                    fldMultiplier, fkUnderlyingID, fldOptionType, fldExerciseStyle, fldPremiumStyle, fldStrike, fldExpiryDate)
+                VALUES (?, ?, ?, 'option', ?, ?, ?, ?, ?, ?, ?, ?)""",
+                id, portfolioId, contract.name(), this.currencyId(underlying.currency()), decimal(multiplier), underlying.id(),
+                code(terms.type()), code(terms.style()), code(terms.premium()), decimal(terms.strike()), terms.expiry());
+
+        return true;
+    }
+
+    private static String code(Enum<?> value) {
+        return value.name().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Finds the share, equity index or future of an option.
+     * 
+     * @param code (String) a code such as the ISIN
+     */
+    public OptionTerms.Underlying findUnderlying(String code) throws SQLException {
+        List<Long> found = this.select("SELECT DISTINCT fkInstrumentID FROM fimalib_static.tblInstrumentCodes WHERE fldCode = ?",
+                row -> row.getLong(1), code);
+        if (found.size() != 1) throw new PortfolioException((found.isEmpty() ? "No" : "More than one") + " underlying with the code " + code);
+
+        return this.readUnderlying(found.get(0));
+    }
+
+    private OptionTerms.Underlying readUnderlying(long id) throws SQLException {
+        List<OptionTerms.Underlying> found = this.select("""
+                SELECT DISTINCT x.fldKind, c.fldISOCode, x.fldMultiplier, x.fldEndDate
+                FROM (
+                    SELECT 'SHARE' AS fldKind, fkCurrencyID, 0 AS fldMultiplier, NULL AS fldEndDate
+                    FROM fimalib_static.tblShares WHERE pkfkInstrumentID = ?
+                    UNION SELECT 'INDEX', fkCurrencyID, 0, NULL
+                    FROM fimalib_static.tblReferenceRates WHERE pkfkInstrumentID = ? AND fldRateKind = 'equityIndex'
+                    UNION SELECT 'FUTURE', fkCurrencyID, fldMultiplier, fldEndDate
+                    FROM fimalib_static.tblContracts WHERE pkfkInstrumentID = ? AND fldContractKind = 'future') x
+                JOIN fimalib_static.tblCurrencies c ON c.pkfkInstrumentID = x.fkCurrencyID""",
+                row -> new OptionTerms.Underlying(id, OptionTerms.UnderlyingKind.valueOf(row.getString(1)), row.getString(2),
+                        row.getDouble(3), row.getObject(4, LocalDate.class)), id, id, id);
+        if (found.size() != 1) {
+            throw new PortfolioException(found.isEmpty() ? "The underlying must be a share, an equity index or a future"
+                    : "The sources describe the underlying with different currencies");
+        }
+
+        return found.get(0);
+    }
+
+    private SwapRule rule(String code, LocalDate date) throws SQLException {
+        if (code == null) throw new PortfolioException("The convention is missing");
+        SwapConvention convention = this.conventions.readConvention(code);
+        if (convention == null) throw new PortfolioException("No convention for swaps " + code);
 
         try {
-            SwapRule rule = convention.getRule(contract.start());
+            return convention.getRule(date);
+        }
+        catch (ValuationException ex) {
+            throw new PortfolioException(ex.getMessage(), ex);
+        }
+    }
+
+    /** Creates the contract once, so that wrong terms are noticed before the valuation. */
+    private SwapRule checkTerms(Contract contract) throws SQLException {
+        // Swaptions follow the rule that is valid when they are exercised
+        SwapRule rule = this.rule(contract.convention(), contract.kind() == InstrumentKind.SWAPTION ? contract.option().expiry() : contract.start());
+        if (contract.option() != null) check(contract.rate() == 0 && contract.spread() == 0, "Caps, floors and swaptions have a strike, but no rate and spread");
+
+        try {
             switch (contract.kind()) {
                 case SWAP -> rule.createSwap(contract.start(), contract.end(), contract.rate(), contract.spread(), 1, contract.payFixed());
                 case FRA -> {
                     if (contract.spread() != 0) throw new PortfolioException("A FRA has no spread");
                     rule.createForwardRateAgreement(contract.start(), contract.rate(), 1);
                 }
+                case CAP, FLOOR -> rule.createCapFloor(OptionType.CALL, contract.start(), contract.end(), contract.option().strike(), 1);
+                case SWAPTION -> new Swaption(rule.createSwap(contract.start(), contract.end(), contract.option().strike(), 0, 1,
+                        contract.payFixed()), contract.option().expiry());
                 default -> {
                     if (contract.rate() != 0) throw new PortfolioException("A floating rate note has a spread, but no rate");
                     rule.createFloatingRateNote(contract.start(), contract.end(), contract.spread());
@@ -306,7 +421,7 @@ public final class PortfolioStore {
             }
             return rule;
         }
-        catch (ValuationException | IllegalArgumentException ex) {
+        catch (IllegalArgumentException ex) {
             throw new PortfolioException(ex.getMessage(), ex);
         }
     }
@@ -328,10 +443,22 @@ public final class PortfolioStore {
                 row -> new Contract(row.getString("fldContractName"), contractKind(row.getString("fldContractKind")),
                         row.getString("fldConventionCode"), row.getObject("fldStartDate", LocalDate.class),
                         row.getObject("fldEndDate", LocalDate.class), row.getDouble("fldRate"), row.getDouble("fldSpread"),
-                        row.getBoolean("fldPayFixed"), row.getDouble("fldMultiplier")), instrumentId, portfolioId);
+                        row.getBoolean("fldPayFixed"), row.getDouble("fldMultiplier"), this.readOption(row)), instrumentId, portfolioId);
         if (found.isEmpty()) throw new PortfolioException("No contract " + instrumentId);
 
         return found.get(0);
+    }
+
+    private OptionTerms readOption(ResultSet row) throws SQLException {
+        if (row.getObject("fldStrike") == null) return null;
+        double strike = row.getDouble("fldStrike");
+        LocalDate expiry = row.getObject("fldExpiryDate", LocalDate.class);
+        if (!row.getString("fldContractKind").equals("option")) return OptionTerms.onRate(strike, expiry);
+
+        return new OptionTerms(OptionType.valueOf(row.getString("fldOptionType").toUpperCase(Locale.ROOT)),
+                ExerciseStyle.valueOf(row.getString("fldExerciseStyle").toUpperCase(Locale.ROOT)),
+                PremiumStyle.valueOf(row.getString("fldPremiumStyle").toUpperCase(Locale.ROOT)),
+                this.readUnderlying(row.getLong("fkUnderlyingID")), strike, expiry);
     }
 
     private static InstrumentKind contractKind(String code) {
@@ -500,12 +627,15 @@ public final class PortfolioStore {
                     + ". Book the exchange of the currencies separately");
         }
         InstrumentKind type = holding.kind();
+        Contract contract = type == InstrumentKind.OPTION || type == InstrumentKind.FUTURE ? this.readContract(portfolioId, holding.id()) : null;
+        boolean margined = contract != null && contract.isMargined();
         boolean allowed = switch (kind) {
             case BUY, SELL -> type != InstrumentKind.CASH;
             case COUPON, REDEMPTION -> type.isNote();
             case DIVIDEND, SPLIT -> type == InstrumentKind.SHARE;
-            case INTEREST -> type.isAgreement() || type == InstrumentKind.CASH;
-            case MARGIN -> type == InstrumentKind.FUTURE;
+            case INTEREST -> type.isAgreement() && type != InstrumentKind.SWAPTION || type == InstrumentKind.CASH;
+            case MARGIN -> margined;
+            case EXERCISE, EXPIRY -> type == InstrumentKind.OPTION || type == InstrumentKind.SWAPTION;
             case EXCHANGE -> type == InstrumentKind.CASH;
             case DEPOSIT, WITHDRAWAL, FEE -> true;
         };
@@ -524,19 +654,21 @@ public final class PortfolioStore {
         check(trade || transfer || kind == BookingKind.DIVIDEND || settlement.equals(request.tradeDate()),
                 "A " + kind.getCode() + " has only one date");
 
-        boolean moves = type != InstrumentKind.CASH && (trade || transfer) || kind == BookingKind.REDEMPTION || kind == BookingKind.SPLIT;
+        // The sign decides for these kinds, all others have one direction
+        boolean signedQuantity = kind == BookingKind.SPLIT || kind == BookingKind.EXERCISE || kind == BookingKind.EXPIRY;
+        boolean moves = type != InstrumentKind.CASH && (trade || transfer) || kind == BookingKind.REDEMPTION || signedQuantity;
         BigDecimal quantity = request.quantity();
         if (moves) {
-            check(quantity != null && (quantity.signum() > 0 || kind == BookingKind.SPLIT && quantity.signum() < 0),
-                    kind == BookingKind.SPLIT ? "The change of the number of shares is missing" : "The quantity must be greater than 0");
+            check(quantity != null && (quantity.signum() > 0 || signedQuantity && quantity.signum() < 0),
+                    signedQuantity ? "The change of the quantity is missing" : "The quantity must be greater than 0");
         }
         else check(quantity == null, "A " + kind.getCode() + " of money has an amount, but no quantity");
 
         BigDecimal price = request.price();
         if (kind == BookingKind.REDEMPTION && price == null) price = BigDecimal.valueOf(100);
-        boolean priced = trade && !type.isAgreement() || transfer && type == InstrumentKind.FUTURE;
+        boolean priced = trade && !type.isAgreement() || transfer && margined;
         check(!priced || price != null, "The price is missing");
-        check(price == null || priced || kind == BookingKind.REDEMPTION || transfer && settles, "There must be no price");
+        check(price == null || priced || kind == BookingKind.REDEMPTION || transfer && (settles || type == InstrumentKind.OPTION), "There must be no price");
         // Prices of futures can be negative, those of securities cannot
         check(price == null || price.signum() >= 0 || type == InstrumentKind.FUTURE, "The price must not be negative");
 
@@ -547,7 +679,7 @@ public final class PortfolioStore {
         BigDecimal fees = request.fees();
         check(fees == null || fees.signum() >= 0 && (trade || kind == BookingKind.REDEMPTION), "Fees must not be negative and belong to a trade");
 
-        BigDecimal cash = this.cashAmount(request, holding, moves, price, fees);
+        BigDecimal cash = this.cashAmount(request, holding, contract, moves, price, fees);
         BigDecimal signed = !moves ? BigDecimal.ZERO : switch (kind) {
             case SELL, WITHDRAWAL, REDEMPTION -> quantity.negate();
             default -> quantity;
@@ -581,7 +713,8 @@ public final class PortfolioStore {
     }
 
     /** Calculates the cash amount, or checks the one that was entered. */
-    private BigDecimal cashAmount(BookingRequest request, Holding holding, boolean moves, BigDecimal price, BigDecimal fees) throws SQLException {
+    private BigDecimal cashAmount(BookingRequest request, Holding holding, Contract contract, boolean moves, BigDecimal price,
+            BigDecimal fees) throws SQLException {
         BookingKind kind = request.kind();
         BigDecimal amount = request.amount();
         BigDecimal costs = fees == null ? BigDecimal.ZERO : fees;
@@ -592,16 +725,22 @@ public final class PortfolioStore {
             check(kind != BookingKind.WITHDRAWAL || amount.signum() < 0, "The amount of a withdrawal must be less than 0");
             return amount;
         }
+        if (kind == BookingKind.EXERCISE && (contract == null || !contract.isMargined())) {
+            // Without an amount, the delivery is booked separately
+            return amount == null ? BigDecimal.ZERO : amount;
+        }
         if (!trade && kind != BookingKind.REDEMPTION) {
             check(amount == null || amount.signum() == 0, "There must be no amount, no money is moved");
             return BigDecimal.ZERO;
         }
         // The upfront payment of an agreement cannot be calculated
+        check(amount != null || !holding.kind().isRateOption(), "The amount is missing. Enter the premium, or 0 if there is none");
         if (holding.kind().isAgreement()) return amount == null ? costs.negate() : amount;
 
         BigDecimal value = BigDecimal.ZERO;
-        if (holding.kind() != InstrumentKind.FUTURE) {
+        if (contract == null || !contract.isMargined()) {
             value = request.quantity().multiply(price);
+            if (contract != null) value = value.multiply(decimal(contract.multiplier()));
             if (holding.kind().isNote()) value = value.movePointLeft(2);
             if (request.accrued() != null) value = value.add(request.accrued());
         }

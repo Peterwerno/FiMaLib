@@ -29,6 +29,7 @@ import java.util.TreeMap;
 import java.util.function.Predicate;
 import org.fimalib.calc.FiMaLibCalcException;
 import org.fimalib.calc.cal.daycount.DaycountException;
+import org.fimalib.instrument.CapFloor;
 import org.fimalib.instrument.CashFlow;
 import org.fimalib.instrument.FloatingRateNote;
 import org.fimalib.instrument.ForwardRateAgreement;
@@ -38,13 +39,24 @@ import org.fimalib.instrument.InterestRateSwap;
 import org.fimalib.instrument.RateIndex;
 import org.fimalib.instrument.RateMarket;
 import org.fimalib.instrument.SwapRule;
+import org.fimalib.instrument.Swaption;
+import org.fimalib.instrument.ZeroCurve;
 import org.fimalib.instrument.curve.CurveInterpolationException;
 import org.fimalib.instrument.equity.CorporateAction;
+import org.fimalib.instrument.option.ExerciseStyle;
+import org.fimalib.instrument.option.FutureMarket;
+import org.fimalib.instrument.option.FutureOption;
+import org.fimalib.instrument.option.OptionType;
+import org.fimalib.instrument.option.OptionValuation;
+import org.fimalib.instrument.option.ShareMarket;
+import org.fimalib.instrument.option.ShareOption;
+import org.fimalib.instrument.option.Volatility;
 import org.fimalib.portfolio.Booking;
 import org.fimalib.portfolio.BookingKind;
 import org.fimalib.portfolio.Contract;
 import org.fimalib.portfolio.Holding;
 import org.fimalib.portfolio.InstrumentKind;
+import org.fimalib.portfolio.OptionTerms;
 import org.fimalib.portfolio.Positions;
 import org.fimalib.script.Frame;
 import org.fimalib.script.ScriptException;
@@ -59,6 +71,8 @@ import org.fimalib.script.ScriptLimitException;
  * - A payment that is due but has not been booked is added to the value and
  *   reported in a message. The value does therefore not depend on when it is
  *   booked.
+ * - Options are valued as those of their holder, times a quantity that is
+ *   negative for sold ones.
  * 
  * @author Peter Werno
  */
@@ -77,22 +91,42 @@ final class PortfolioValuation {
      * null
      * @param forwardCurves the forward curves by the codes of the conventions
      * @param fixings given fixings by the names of the reference rates
+     * @param optionCurves the curves for options on prices by their currencies
+     * @param volatilities the volatilities by the names of the contracts
+     * @param dividends the expected dividends by the numbers of the underlyings
      */
     record Settings(SeriesFilter prices, Long maxAge, String eventSource, CurveData discountCurve,
             Map<String, CurveData> forwardCurves, Map<String, Map<LocalDate, Double>> fixings, String fixingSource,
-            double floaterSpread) {
+            double floaterSpread, Map<String, CurveData> optionCurves, Map<String, GivenVolatility> volatilities,
+            Map<Long, Map<LocalDate, Double>> dividends, Map<Long, Double> dividendYields) {
     }
+
+    /**
+     * @param type normal or lognormal, or null if it was not given
+     */
+    record GivenVolatility(double value, String type, double shift) {
+    }
+
+    private static final OptionValuation NO_GREEKS = new OptionValuation(0, 0, 0, 0, 0, 0);
 
     /**
      * @param quantity the nominal or number, the balance for cash
      * @param price the clean price, per 100 except for shares and futures. For
-     * swaps and FRAs the value per 100 notional
+     * swaps, FRAs, caps, floors and swaptions the value per 100 notional
      * @param accrued the accrued interest as an amount
      * @param due payments that are not in the price and not in the cash balance
      * @param value the value including accrued interest and due payments
+     * @param greeks the sensitivities of the whole position, 0 for everything but
+     * options
      */
     record Line(long instrument, String name, String kind, double quantity, double price, LocalDate priceDate,
-            double accrued, double due, double value, String currency) {
+            double accrued, double due, double value, String currency, OptionValuation greeks) {
+        /** Adds the sensitivities of one unit of an option. */
+        Line withGreeks(OptionValuation unit, double factor) {
+            return new Line(this.instrument, this.name, this.kind, this.quantity, this.price, this.priceDate, this.accrued, this.due, this.value,
+                    this.currency, new OptionValuation(this.value, factor * unit.delta(), factor * unit.gamma(), factor * unit.vega(),
+                            factor * unit.theta(), factor * unit.rho()));
+        }
     }
 
     /** One position while it is valued. */
@@ -140,10 +174,15 @@ final class PortfolioValuation {
         }
 
         Quote quote(String quotation) {
+            return this.quote(this.holding.id(), null, quotation);
+        }
+
+        /** Returns the price of the position or of its underlying. */
+        Quote quote(long instrument, String measure, String quotation) {
             SeriesFilter prices = PortfolioValuation.this.settings.prices;
             SeriesFilter filter = new SeriesFilter(prices.source(), prices.priceType(), prices.closing(), prices.quality(),
-                    prices.selection(), null, quotation, null, null);
-            return PortfolioValuation.this.data.readQuote(this.holding.id(), filter, PortfolioValuation.this.settings.maxAge);
+                    prices.selection(), measure, quotation, null, null);
+            return PortfolioValuation.this.data.readQuote(instrument, filter, PortfolioValuation.this.settings.maxAge);
         }
 
         Line line(double price, LocalDate priceDate, double accrued, double value) {
@@ -153,7 +192,7 @@ final class PortfolioValuation {
         Line line(double quantity, double price, LocalDate priceDate, double accrued, double value) {
             if (quantity == 0 && Math.abs(value) < SMALLEST_AMOUNT) return null;
             return new Line(this.holding.id(), this.holding.name(), code(this.holding.kind()), quantity, price, priceDate, accrued,
-                    this.due, value, this.holding.currency());
+                    this.due, value, this.holding.currency(), NO_GREEKS);
         }
     }
 
@@ -211,6 +250,9 @@ final class PortfolioValuation {
                     case SWAP -> this.swap(position);
                     case FRA -> this.fra(position);
                     case FLOATER -> this.floater(position);
+                    case OPTION -> this.option(position);
+                    case CAP, FLOOR -> this.cap(position);
+                    case SWAPTION -> this.swaption(position);
                     case CASH -> null;
                 };
                 if (line != null) lines.add(line);
@@ -225,7 +267,7 @@ final class PortfolioValuation {
         if (!errors.isEmpty()) throw new ScriptException("The portfolio cannot be valued. " + String.join("; ", errors));
 
         Positions.of(this.bookings, this.tradeDate).cash().forEach((currency, balance) -> lines.add(new Line(0, "Cash", "cash",
-                balance.doubleValue(), 1, this.tradeDate, 0, 0, balance.doubleValue(), currency)));
+                balance.doubleValue(), 1, this.tradeDate, 0, 0, balance.doubleValue(), currency, NO_GREEKS)));
 
         return lines;
     }
@@ -302,12 +344,6 @@ final class PortfolioValuation {
      */
     private Line future(Position position) {
         Contract contract = this.contract(position);
-        double cost = 0;
-        double margin = 0;
-        for (Booking booking : position.bookings) {
-            if (booking.quantity().signum() != 0) cost += booking.quantity().multiply(booking.price()).doubleValue();
-            if (booking.kind() == BookingKind.MARGIN) margin += booking.cashAmount().doubleValue();
-        }
         double price = 0;
         LocalDate priceDate = this.tradeDate;
         if (position.quantity != 0) {
@@ -319,7 +355,154 @@ final class PortfolioValuation {
             priceDate = quote.date();
         }
 
-        return position.line(price, priceDate, 0, contract.multiplier() * (position.quantity * price - cost) - margin);
+        return position.line(price, priceDate, 0, marginedValue(position, contract, price));
+    }
+
+    /** Returns the profit since the trades without the margins that have been booked. */
+    private static double marginedValue(Position position, Contract contract, double price) {
+        double cost = 0;
+        double margin = 0;
+        for (Booking booking : position.bookings) {
+            // An option without a price was exercised or has expired, which leaves the whole premium to be paid
+            if (booking.price() != null) cost += booking.quantity().multiply(booking.price()).doubleValue();
+            if (booking.kind() == BookingKind.MARGIN) margin += booking.cashAmount().doubleValue();
+        }
+
+        return contract.multiplier() * (position.quantity * price - cost) - margin;
+    }
+
+    // ---- Options on prices ----
+
+    private Line option(Position position) {
+        Contract contract = this.contract(position);
+        OptionTerms terms = contract.option();
+        if (position.quantity == 0) {
+            return contract.isMargined() ? position.line(0, this.tradeDate, 0, marginedValue(position, contract, 0)) : null;
+        }
+        this.checkExpiry(terms.expiry());
+
+        long underlying = terms.underlying().id();
+        GivenVolatility volatility = this.volatility(contract);
+        if (volatility.shift != 0 || "normal".equals(volatility.type)) {
+            throw new ScriptException("The volatility must be lognormal and without a shift");
+        }
+        if (terms.style() == ExerciseStyle.AMERICAN && !contract.isMargined()) {
+            this.frame.charge(6L * OptionCommands.AMERICAN_COST);
+            this.frame.flush();
+        }
+
+        OptionValuation unit;
+        LocalDate priceDate;
+        if (terms.underlying().kind() == OptionTerms.UnderlyingKind.FUTURE) {
+            Quote quote = position.quote(underlying, null, "perUnit");
+            priceDate = quote.date();
+            unit = SwapCommands.calculate(() -> new FutureOption(terms.type(), terms.style(), terms.premium(), terms.strike(), terms.expiry())
+                    .getValue(new FutureMarket(quote.value(), this.tradeDate, contract.isMargined() ? null : this.optionCurve(position)),
+                            volatility.value));
+        }
+        else {
+            boolean index = terms.underlying().kind() == OptionTerms.UnderlyingKind.INDEX;
+            if (!index) this.checkSplits(position, underlying);
+            Quote quote = index ? position.quote(underlying, "indexLevel", null) : position.quote(underlying, null, "perUnit");
+            priceDate = quote.date();
+            Map<LocalDate, Double> dividends = this.settings.dividends.getOrDefault(underlying, Map.of());
+            if (dividends.isEmpty() && !this.settings.dividendYields.containsKey(underlying)) {
+                position.report("valued without dividends, because none are given");
+            }
+            unit = SwapCommands.calculate(() -> new ShareOption(terms.type(), terms.style(), terms.strike(), terms.expiry())
+                    .getValue(new ShareMarket(quote.value(), this.optionCurve(position),
+                            this.settings.dividendYields.getOrDefault(underlying, 0.0), dividends), volatility.value));
+        }
+
+        double factor = position.quantity * contract.multiplier();
+        double value = contract.isMargined() ? marginedValue(position, contract, unit.value()) : factor * unit.value();
+        return position.line(unit.value(), priceDate, 0, value).withGreeks(unit, factor);
+    }
+
+    /** The exchange changes strike and multiplier when a share is split. */
+    private void checkSplits(Position position, long underlying) {
+        for (CorporateAction split : this.data.readActions(underlying, this.settings.eventSource, false, position.holding.currencyId(),
+                position.bookings.get(0).tradeDate(), this.tradeDate)) {
+            if (split.value() != 1) {
+                throw new ScriptException("The share was split on " + split.exDate() + ", replace the option by one with the adjusted terms");
+            }
+        }
+    }
+
+    private void checkExpiry(LocalDate expiry) {
+        if (this.tradeDate.isAfter(expiry)) throw new ScriptException("The option expired on " + expiry + ", book its exercise or expiry");
+    }
+
+    private ZeroCurve optionCurve(Position position) {
+        CurveData curve = this.settings.optionCurves.get(position.holding.currency());
+        if (curve == null) throw new ScriptException("A discountCurve or one of the optionCurves in " + position.holding.currency() + " is needed");
+
+        return SwapCommands.calculate(() -> curve.toZeroCurve(this.tradeDate));
+    }
+
+    private GivenVolatility volatility(Contract contract) {
+        GivenVolatility volatility = this.settings.volatilities.get(contract.name());
+        if (volatility == null) throw new ScriptException("Its volatility is missing");
+
+        return volatility;
+    }
+
+    // ---- Options on rates ----
+
+    private Volatility rateVolatility(Contract contract) {
+        GivenVolatility volatility = this.volatility(contract);
+        if (volatility.type == null) throw new ScriptException("The type of its volatility is missing, normal or lognormal");
+
+        return SwapCommands.calculate(() -> new Volatility(volatility.type.equals("normal") ? Volatility.Model.BACHELIER : Volatility.Model.BLACK,
+                volatility.value, volatility.shift));
+    }
+
+    private Line cap(Position position) {
+        Contract contract = this.contract(position);
+        SwapRule rule = SwapCommands.rule(this.data, contract.convention(), contract.start());
+        OptionType type = contract.kind() == InstrumentKind.CAP ? OptionType.CALL : OptionType.PUT;
+        double strike = contract.option().strike();
+        CapFloor cap = SwapCommands.calculate(() -> rule.createCapFloor(type, contract.start(), contract.end(), strike, 1));
+        List<InterestPeriod> periods = cap.getLeg().getSchedule().getPeriods();
+
+        TreeMap<LocalDate, List<InterestPeriod>> dates = new TreeMap<>();
+        this.addDueDates(position, cap.getLeg(), dates);
+        boolean running = position.quantity != 0 && cap.getLeg().getSchedule().getLastPaymentDate().isAfter(this.tradeDate);
+        if (!running && dates.isEmpty()) return null;
+
+        List<InterestPeriod> due = dates.values().stream().flatMap(List::stream).toList();
+        RateMarket market = this.market(contract, rule, firstFixing(rule.index(), periods, due, this.tradeDate));
+        dates.forEach((date, paid) -> this.addPayment(position, "payment", date, () -> {
+            double amount = 0;
+            for (InterestPeriod period : paid) {
+                double difference = cap.getLeg().getRate(period, market) - strike;
+                amount += Math.max(type == OptionType.CALL ? difference : -difference, 0) * cap.getLeg().getDaycountConvention().getAccrualFraction(
+                        period.start(), period.end(), period.regularStart(), period.regularEnd(), cap.getLeg().getSchedule().getFrequency());
+            }
+            return position.settledBefore(date) * amount;
+        }));
+        if (!running) return position.line(0, this.tradeDate, 0, position.due);
+
+        this.frame.charge(10L * periods.size());
+        Volatility volatility = this.rateVolatility(contract);
+        OptionValuation unit = SwapCommands.calculate(() -> cap.getValue(market, volatility));
+        return position.line(100 * unit.value(), this.tradeDate, 0, position.quantity * unit.value() + position.due)
+                .withGreeks(unit, position.quantity);
+    }
+
+    private Line swaption(Position position) {
+        if (position.quantity == 0) return null;
+        Contract contract = this.contract(position);
+        LocalDate expiry = contract.option().expiry();
+        this.checkExpiry(expiry);
+
+        SwapRule rule = SwapCommands.rule(this.data, contract.convention(), expiry);
+        Swaption option = SwapCommands.calculate(() -> new Swaption(rule.createSwap(contract.start(), contract.end(), contract.option().strike(), 0, 1,
+                contract.payFixed()), expiry));
+        Volatility volatility = this.rateVolatility(contract);
+        RateMarket market = this.market(contract, rule, rule.index().getFixingDate(contract.start()));
+        OptionValuation unit = SwapCommands.calculate(() -> option.getValue(market, volatility));
+        return position.line(100 * unit.value(), this.tradeDate, 0, position.quantity * unit.value()).withGreeks(unit, position.quantity);
     }
 
     // ---- Contracts with a reference rate ----
@@ -422,7 +605,9 @@ final class PortfolioValuation {
      */
     private void addPayment(Position position, String kind, LocalDate date, SwapCommands.Calculation<Double> calculation) {
         try {
-            position.addDue(kind, date, calculation.get());
+            double amount = calculation.get();
+            // A cap often pays nothing, and that is not booked
+            if (amount != 0) position.addDue(kind, date, amount);
         }
         catch (FiMaLibCalcException | CurveInterpolationException | DaycountException ex) {
             if (date.isAfter(this.tradeDate)) throw new ScriptException(ex.getMessage(), 0, ex);

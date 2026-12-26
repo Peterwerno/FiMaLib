@@ -31,14 +31,18 @@ public enum BookingKind {
     COUPON,
     /** Dividend of a share, booked on the ex date */
     DIVIDEND,
-    /** Payment of a swap or FRA, or interest on the cash balance */
+    /** Payment of a swap, FRA, cap or floor, or interest on the cash balance */
     INTEREST,
     /** Repayment of a bond */
     REDEMPTION,
-    /** Variation margin of a future */
+    /** Variation margin of a future or an option with a margined premium */
     MARGIN,
     /** Change of the number of shares, booked on the ex date */
     SPLIT,
+    /** Closes an option that is exercised or assigned. The delivery is a booking of its own */
+    EXERCISE,
+    /** Closes an option that expires without being exercised */
+    EXPIRY,
     /** Money or securities that come from outside of the portfolio */
     DEPOSIT, WITHDRAWAL, FEE,
     /** One side of an exchange of currencies */

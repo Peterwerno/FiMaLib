@@ -56,7 +56,7 @@ import org.fimalib.script.Variable;
  */
 final class OptionCommands {
     /** Calculation steps counted for each valuation of an American option */
-    private static final int AMERICAN_COST = 100_000;
+    static final int AMERICAN_COST = 100_000;
 
     /** Valuations until a volatility is found, at most about this many */
     private static final int SEARCH_VALUATIONS = 20;

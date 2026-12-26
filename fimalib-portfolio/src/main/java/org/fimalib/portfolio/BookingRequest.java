@@ -28,7 +28,8 @@ import java.time.LocalDate;
  * @param settlementDate null for the trade date
  * @param instrument a code such as the ISIN, the name of a contract of this
  * portfolio, or a currency or null for money
- * @param quantity the nominal or number, always positive except for splits
+ * @param quantity the nominal or number, always positive except for splits,
+ * exercise and expiry
  * @param accrued the accrued interest as an amount, always positive
  * @param amount the change of the cash balance, negative if the portfolio pays
  * @param currency ISO code, null for the currency of the instrument
