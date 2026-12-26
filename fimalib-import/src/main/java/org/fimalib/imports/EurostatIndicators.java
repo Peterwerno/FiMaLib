@@ -72,7 +72,14 @@ class EurostatIndicators implements Source {
                     Map.of("unit", "RCH_A", "coicop18", "TOTAL"), CHANGING_MEMBERS),
             new Definition("HICP", "prc_hicp_minr", "HICP, all items, index, 2025=100",
                     "Monthly harmonised index of consumer prices.",
-                    Map.of("unit", "I25", "coicop18", "TOTAL"), CHANGING_MEMBERS));
+                    Map.of("unit", "I25", "coicop18", "TOTAL"), CHANGING_MEMBERS),
+            new Definition("HICP_X_TOBACCO_INFLATION", "prc_hicp_minr",
+                    "HICP, overall index excluding tobacco, annual rate of change",
+                    "Percentage change m/m-12 of the harmonised index of consumer prices excluding tobacco.",
+                    Map.of("unit", "RCH_A", "coicop18", "TOT_X_TBC"), CHANGING_MEMBERS),
+            new Definition("HICP_X_TOBACCO", "prc_hicp_minr", "HICP, overall index excluding tobacco, index, 2025=100",
+                    "Monthly harmonised index of consumer prices excluding tobacco.",
+                    Map.of("unit", "I25", "coicop18", "TOT_X_TBC"), CHANGING_MEMBERS));
 
     /**
      * Members of the EU and of EFTA and the candidate countries. The data of all
@@ -87,7 +94,7 @@ class EurostatIndicators implements Source {
     static final List<String> ADDRESSES = List.of(
             ADDRESS + "gov_10dd_edpt1/A.PC_GDP.S13.GD+B9.?format=TSV",
             ADDRESS + "gov_10q_ggdebt/Q.GD.S13.PC_GDP.?format=TSV",
-            ADDRESS + "prc_hicp_minr/M.RCH_A+I25.TOTAL.?format=TSV");
+            ADDRESS + "prc_hicp_minr/M.RCH_A+I25.TOTAL+TOT_X_TBC.?format=TSV");
 
     /** Returns the codes of all indicators. */
     static List<String> indicators() {

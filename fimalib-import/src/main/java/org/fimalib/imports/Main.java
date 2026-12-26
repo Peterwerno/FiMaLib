@@ -63,6 +63,9 @@ public final class Main {
             Map.entry("bund-auctions-history",
                     new Command(new BundAuctions(), FINANZAGENTUR + "auktionen/emissionshistorie_dt.xlsx")),
             Map.entry("bund-prices", new Command(new BundPrices(), FINANZAGENTUR + "bundesbank/Rendite.pdf")),
+            Map.entry("bund-index", new Command(new BundIndex(), from -> List.of(
+                    FINANZAGENTUR + "indexverhaeltnis/archiv_referenzindex_bj2015_en.xlsx",
+                    FINANZAGENTUR + "indexverhaeltnis/archiv_referenzindex_bj2025_en.xlsx"), false)),
             Map.entry("bund-curve", new Command(new BundCurve(), BundCurve::addresses, true)),
             Map.entry("ecb-curves", new Command(new EcbCurves(), EcbCurves::addresses, true)),
             Map.entry("us-curve", new Command(new TreasuryCurve(), TreasuryCurve::addresses, true)),
@@ -87,6 +90,7 @@ public final class Main {
                       bund-auctions          German auctions of the current year
                       bund-auctions-history  German auctions since 1999
                       bund-prices            daily prices of the Bundesbank
+                      bund-index             price index of the German inflation linked bonds
                       us-auctions [date]     US auctions from a date on, default: the last 60 days
                       bund-curve [date]      German zero curve of the Bundesbank, dates as above
                       ecb-curves [date]      euro area zero curves of the ECB

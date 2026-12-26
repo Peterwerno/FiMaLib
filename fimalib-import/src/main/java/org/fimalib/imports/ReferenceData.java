@@ -56,6 +56,11 @@ class ReferenceData {
     static final String CURVE_EURO_ALL = "Euro area government zero curve, all ratings, ECB";
     static final String CURVE_TREASURY = "US Treasury par curve";
 
+    /** The price index of the German inflation linked bonds, 2025 = 100. */
+    static final String HICP_BUND = "HICP excluding tobacco, euro area, unrevised";
+    /** The same with the base year that was used until 1 March 2026. */
+    static final String HICP_BUND_2015 = "HICP excluding tobacco, euro area, unrevised, 2015 = 100";
+
     private static final String BUNDESBANK_TERMS = "https://www.bundesbank.de/de/startseite/benutzerhinweise/"
             + "nutzungsbedingungen-fuer-den-allgemeinen-gebrauch-der-website-763554";
 
@@ -247,7 +252,8 @@ class ReferenceData {
                 .with("fldSuccessorRate", new BigDecimal("0.511291881196"))); // 1 / 1.95583
         issuer("Federal Republic of Germany", "DE", Provider.FINANZAGENTUR);
         issuer("United States of America", "US", Provider.TREASURY);
-        rate("HICP excluding tobacco, euro area, unrevised", "inflation", "EUR", null, "index");
+        rate(HICP_BUND, "inflation", "EUR", null, "index");
+        rate(HICP_BUND_2015, "inflation", "EUR", null, "index");
         rate("CPI-U, U.S. city average, not seasonally adjusted", "inflation", "USD", null, "index");
         rate("13-week Treasury bill, high rate at auction", "term", "USD", "3M", "rate");
         // The compounding follows from the definitions of the sources, see README.md.

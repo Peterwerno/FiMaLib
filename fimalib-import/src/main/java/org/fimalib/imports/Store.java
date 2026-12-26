@@ -220,6 +220,31 @@ class Store {
     }
 
     /**
+     * Saves the price index of inflation linked bonds for a month.
+     *
+     * @param index the name of the reference rate
+     * @param month the last day of the month
+     * @return true if something was written
+     */
+    boolean savePriceIndex(String index, LocalDate month, BigDecimal value, UUID rawRecord) throws SQLException {
+        long instrument = references.instrument(index);
+        Long id = series.get(index);
+        if (id == null) {
+            id = database.number("SELECT pkSeriesID FROM fimalib_data.tblSeries WHERE fkInstrumentID = ? "
+                    + "AND fkDataSourceID = ? AND fldMeasure = 'indexLevel' AND fldFrequency = 'monthly'",
+                    instrument, sourceId);
+        }
+        if (id == null) {
+            id = database.insert("fimalib_data.tblSeries", Row.of("fkInstrumentID", instrument)
+                    .with("fldSeriesName", index).with("fkDataSourceID", sourceId).with("fldPriceType", "reference")
+                    .with("fldMeasure", "indexLevel").with("fldFrequency", "monthly").with("fldUnit", "index")
+                    .with("fkCurrencyID", references.instrument("EUR")));
+        }
+        series.put(index, id);
+        return saveValue(id, month, value, rawRecord);
+    }
+
+    /**
      * Creates a share or an equity index. If it exists, only its name can change.
      *
      * @param codeType ISIN or OWN
