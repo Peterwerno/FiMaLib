@@ -25,7 +25,7 @@ With a curve instead of a yield:
 
 ## Running a script
 
-[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). See [fimalib-import](../fimalib-import/README.md).
+[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. [swap-values.xml](examples/swap-values.xml) derives swap curves from invented quotes and values a swap and a floating rate note, it needs no import. [bund-future.xml](examples/bund-future.xml) finds the cheapest to deliver bond for the price of a future and needs `bunds` and `bund-prices`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). See [fimalib-import](../fimalib-import/README.md).
 
     mvn package
     export FIMALIB_DB_URL=jdbc:mariadb://localhost/ FIMALIB_DB_USER=fimalib FIMALIB_DB_PASSWORD=... FIMALIB_USER_ID=...
@@ -73,6 +73,14 @@ Attributes in *italics* name variables that receive a result. They have to exist
 | `<volatility of from to ...>` *into observations* | Calculates the volatility per year |
 | `<correlation of with from to ...>` *into observations* | Calculates the correlation of the returns of two shares or indices |
 | `<beta of market from to riskFree ...>` *into error alpha alphaError rSquared observations* | Calculates beta and, with `riskFree`, alpha per year of a share against an index. `error` and `alphaError` are the standard errors |
+| `<swapCurve convention terms rates discountCurve fixing fraStarts fraRates>` *into* | Derives the curve of a reference rate from quoted [swaps](#swaps) |
+| `<swapRate convention term end start discountCurve forwardCurve>` *into startDate endDate* | Calculates the fixed rate at which a swap is worth nothing, by default from the usual start date. Either `term` in years or `end` is needed |
+| `<swapValue convention start end rate spread notional payFixed discountCurve forwardCurve>` *into parRate* | Calculates the present value of a swap for the party that pays (`payFixed="true"`) or receives the fixed rate, including accrued interest |
+| `<fraValue convention start rate notional payFixed discountCurve forwardCurve>` *into parRate* | Calculates the present value of a forward rate agreement for one period of the reference rate. `parRate` is the forward rate |
+| `<floaterPrice convention start maturity margin settlement spread discountCurve forwardCurve>` *into accrued* | Calculates the clean price of a floating rate note per 100 nominal. `spread` is the spread over the zero rates, by default 0 |
+| `<floaterSpread convention start maturity margin settlement price discountCurve forwardCurve>` *into accrued* | Calculates the spread over the zero rates of a clean price |
+| `<conversionFactor of delivery method notionalCoupon>` *into* | Calculates the conversion factor of a bond for a [future](#bond-futures) |
+| `<cheapestToDeliver bonds prices delivery method notionalCoupon futurePrice repoRate>` *into factor impliedRepo grossBasis fairPrice* | Finds the cheapest to deliver bond of a future |
 
 Settlement date and yield formula follow from the [market convention](../fimalib-db/README.md#market-conventions) on the trade date. Numbers of instruments are valid in one installation only.
 
@@ -111,6 +119,28 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 - Between the published terms, the zero rates are interpolated with cubic splines. Where many terms are missing, the result depends on this choice: with typical rates of the US Treasury, linear interpolation gives a zero rate for 25 years that differs by about 5 to 12 basis points. `parRate` interpolates the par rates linearly, as before.
 - Before the first term, the zero rate is constant. After the last term, the script fails unless the definition of the curve says `flat`.
 - The derived rates are not stored in the database and are not published by the source.
+
+### Swaps
+
+```xml
+<swapCurve convention="'EUR_ESTR_OIS'" terms="[0.5, 1, 2, 5, 10]" rates="oisRates" into="estr"/>
+<swapCurve convention="'EUR_EURIBOR_6M'" fixing="0.0213" terms="[2, 5, 10]" rates="swapRates" discountCurve="estr" into="euribor"/>
+<swapValue convention="'EUR_EURIBOR_6M'" start="start" end="end" rate="0.025" notional="1e7" payFixed="true"
+           discountCurve="estr" forwardCurve="euribor" into="value"/>
+```
+
+- **`convention`** is a code from the [database](../fimalib-db/README.md#conventions-of-swaps) and provides the reference rate and all terms. New swaps follow the rule of the trade date, running contracts that of their start date. These commands need schema 1.6.0.
+- **Curves:** `discountCurve` discounts the payments, `forwardCurve` projects the reference rate. For overnight rates, `forwardCurve` can be left out, then the discount curve is used. Any zero or par curve of the same currency is possible. `curveSource`, `curveQuality` and `curveMaxAge` apply to both curves if they come from the database.
+- **`swapCurve`** stores a negative number, which can be used like the number of a curve in all commands, e.g. in `zeroRate` or `bondPrice`. It is valid for this run and this trade date only. `terms` are years in whole months, counted from the usual start date. `fixing` is the rate for the first period and `fraRates` are those for periods that begin `fraStarts` years after the usual start date.
+- **Between the quotes** the zero rates (continuous, Act/365) are interpolated linearly. They are constant before the first quote, after the last one the script fails.
+- **Fixings** are needed for each period that has begun. They are read from the time series `fixing` of the reference rate, `fixingSource` chooses the source. Instead, `fixingDates` and `fixings` can provide them. A missing fixing is an error and never replaced. For overnight rates, the date is the start of the night and not the day of publication.
+- **Settlement of notes:** `settlement` has to be given, because it differs between markets.
+
+### Bond futures
+
+- `delivery` is the delivery date. `method` is `'eurex'`, `'cbotQuarters'` for futures on US Treasuries of 10 years and more, or `'cbotMonths'` for those of 2, 3 and 5 years. `notionalCoupon` is 0.06 by default, Euro-Buxl futures need 0.04.
+- `bonds` and `prices` are the deliverable bonds and their clean prices on the trade date, in the same order. The script has to choose the bonds, compare them with the list of the exchange. All must have the same settlement date.
+- With `futurePrice`, the cheapest bond is the one with the highest implied repo rate. With `repoRate`, `fairPrice` is the price of the future at which delivering the cheapest bond gives no profit. Options of the seller, such as choosing the day or changing the bond, are not valued.
 
 ### Shares
 
@@ -166,7 +196,9 @@ The result of a script names every source it got data from, each one once: `Scri
 ## Known gaps
 
 - Curves with cubic splines and histories of curves are not supported yet.
-- Swaps, forward rate agreements and floating rate notes can be valued in Java, but not in scripts yet, and there is no source for swap rates.
+- There is no source for swap rates, fixings of ESTR and Euribor, prices of futures and repo rates: scripts need them as inputs, or fixings as own time series in the database.
+- Swaps are limited to fixed against ESTR, Euribor 3M or Euribor 6M. Basis and currency swaps, amortising notionals, floating rate notes with ESTR, floors and curves with cubic splines from swap rates are missing in scripts.
+- The deliverable bonds of a future have to be chosen by the user.
 - Shares cannot be chosen by venue or with a `selection`, and `quality` covers their prices only, not dividends and splits. The risk free rate cannot follow a curve over time.
 - Single trades (`tblPriceObservations`) and results of auctions cannot be read yet.
 - Reading licensed data is not recorded in `tblAccessLog`, and runs are not recorded in `tblRuns`.

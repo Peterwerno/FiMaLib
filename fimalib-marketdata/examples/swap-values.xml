@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Derives the ESTR and Euribor 6M curves from quoted rates and values a running
+  swap and a floating rate note with them. The conventions come from the database.
+  All rates in this example are INVENTED, because there is no free source for swap
+  rates. Replace them with your own quotes.
+-->
+<script xmlns="https://fimalib.org/ns/script/2" name="Swap and floating rate note">
+  <variable name="tradeDate" type="date" value="date('2026-12-23')" input="true"/>
+  <variable name="settlement" type="date" value="date('2026-12-28')" input="true"/>
+  <variable name="notional" type="double" value="1e7" input="true"/>
+
+  <variable name="estr" type="int" value="0"/>
+  <variable name="euribor" type="int" value="0"/>
+  <variable name="value" type="double" value="0"/>
+  <variable name="parRate" type="double" value="0"/>
+  <variable name="tenYears" type="double" value="0"/>
+  <variable name="price" type="double" value="0"/>
+
+  <marketdata tradeDate="tradeDate">
+    <swapCurve convention="'EUR_ESTR_OIS'" into="estr"
+               terms="[1/12, 0.5, 1, 2, 5, 10]" rates="[0.0193, 0.0196, 0.0201, 0.0212, 0.0238, 0.0269]"/>
+    <!-- The fixing covers the first 6 months, the FRA the next 6 -->
+    <swapCurve convention="'EUR_EURIBOR_6M'" discountCurve="estr" into="euribor"
+               fixing="0.0213" fraStarts="[0.5]" fraRates="[0.0218]"
+               terms="[2, 5, 10]" rates="[0.0229, 0.0254, 0.0282]"/>
+
+    <swapRate convention="'EUR_EURIBOR_6M'" term="10" discountCurve="estr" forwardCurve="euribor" into="tenYears"/>
+    <!-- The current period of both contracts was fixed in September -->
+    <swapValue convention="'EUR_EURIBOR_6M'" start="date('2024-03-15')" end="date('2033-03-15')" rate="0.025" spread="0.001"
+               notional="notional" payFixed="true" discountCurve="estr" forwardCurve="euribor"
+               fixingDates="[date('2026-09-11')]" fixings="[0.0207]" into="value" parRate="parRate"/>
+    <floaterPrice convention="'EUR_EURIBOR_6M'" start="date('2024-03-15')" maturity="date('2033-03-15')" margin="0.001"
+                  spread="0.004" settlement="settlement" discountCurve="estr" forwardCurve="euribor"
+                  fixingDates="[date('2026-09-11')]" fixings="[0.0207]" into="price"/>
+  </marketdata>
+
+  <out name="tenYearSwapRate" value="round(tenYears * 1e5) / 1e3"/>
+  <out name="swapValue" value="round(value * 100) / 100"/>
+  <out name="swapParRate" value="round(parRate * 1e5) / 1e3"/>
+  <out name="floaterPrice" value="round(price * 1e4) / 1e4"/>
+</script>

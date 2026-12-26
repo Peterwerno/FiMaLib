@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Finds the cheapest to deliver bond of a future on German government bonds. The
+  price of the future is an input, because there is no free source for it.
+
+  The script takes every bond in the database with a remaining term of yearsFrom to
+  yearsTo on the delivery date and a price on the trade date. The exchange has
+  further conditions, such as a minimum issue size and the original term: compare
+  the bonds with its list of deliverable bonds.
+-->
+<script xmlns="https://fimalib.org/ns/script/2" name="Bund future">
+  <variable name="tradeDate" type="date" value="date('2026-12-23')" input="true"/>
+  <variable name="delivery" type="date" value="date('2027-03-10')" input="true"/>
+  <variable name="futurePrice" type="double" value="0" input="true"/>
+  <variable name="yearsFrom" type="double" value="8.5" input="true"/>
+  <variable name="yearsTo" type="double" value="10.5" input="true"/>
+
+  <variable name="found" type="int[]" value="[]"/>
+  <variable name="bonds" type="int[]" value="[]"/>
+  <variable name="prices" type="double[]" value="[]"/>
+  <variable name="price" type="double" value="0"/>
+  <variable name="withoutPrice" type="int" value="0"/>
+  <variable name="cheapest" type="int" value="0"/>
+  <variable name="name" type="string" value="''"/>
+  <variable name="factor" type="double" value="0"/>
+  <variable name="impliedRepo" type="double" value="0"/>
+  <variable name="grossBasis" type="double" value="0"/>
+
+  <marketdata tradeDate="tradeDate">
+    <bonds country="'DE'" currency="'EUR'" maturityFrom="delivery + round(365.25 * yearsFrom)"
+           maturityTo="delivery + round(365.25 * yearsTo)" into="found"/>
+    <foreach variable="id" in="found">
+      <try>
+        <quote of="id" priceType="'reference'" into="price"/>
+        <append name="bonds" value="id"/>
+        <append name="prices" value="price"/>
+        <catch>
+          <assign name="withoutPrice" value="withoutPrice + 1"/>
+        </catch>
+      </try>
+    </foreach>
+    <cheapestToDeliver bonds="bonds" prices="prices" delivery="delivery" method="'eurex'" futurePrice="futurePrice"
+                       into="cheapest" factor="factor" impliedRepo="impliedRepo" grossBasis="grossBasis"/>
+    <bond of="cheapest" name="name"/>
+  </marketdata>
+
+  <out name="bonds" value="len(bonds)"/>
+  <out name="withoutPrice" value="withoutPrice"/>
+  <out name="cheapest" value="name"/>
+  <out name="conversionFactor" value="factor"/>
+  <out name="impliedRepoInPercent" value="round(impliedRepo * 1e5) / 1e3"/>
+  <out name="grossBasis" value="round(grossBasis * 1e4) / 1e4"/>
+</script>

@@ -1,6 +1,6 @@
 # FiMaLib DB
 
-The database schema of FiMaLib for MariaDB 10.11 or later, and `BondReader`, which reads bonds with their market conventions.
+The database schema of FiMaLib for MariaDB 10.11 or later, `BondReader`, which reads bonds with their market conventions, and `SwapConventionReader` for the conventions of swaps.
 
 | File | Contents |
 | --- | --- |
@@ -13,6 +13,8 @@ The database schema of FiMaLib for MariaDB 10.11 or later, and `BondReader`, whi
 | [`schema-1.4.0.sql`](src/main/resources/org/fimalib/db/schema-1.4.0.sql) | Upgrade: source of the first interest payment |
 | [`schema-1.5.0.sql`](src/main/resources/org/fimalib/db/schema-1.5.0.sql) | Upgrade: shares, dividends and splits |
 | [`roles-1.5.0.sql`](src/main/resources/org/fimalib/db/roles-1.5.0.sql) | Rights of the role on the new tables |
+| [`schema-1.6.0.sql`](src/main/resources/org/fimalib/db/schema-1.6.0.sql) | Upgrade: reference rates in euro and conventions of swaps |
+| [`roles-1.6.0.sql`](src/main/resources/org/fimalib/db/roles-1.6.0.sql) | Rights of the role on the new table |
 
 ## Databases
 
@@ -37,14 +39,16 @@ Version 1.0.0 covers government bonds, prices, time series, curves, licences, da
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.4.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.5.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < roles-1.5.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < schema-1.6.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < roles-1.6.0.sql
 
-To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, `BondReader` needs 1.3.0 or later.
+To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0, `BondReader` needs 1.3.0 or later.
 
 The first script never drops or overwrites anything. It stops at once if `fimalib_raw` already exists. Check that it was completed:
 
     SELECT * FROM fimalib_static.tblVersions;
 
-This must return four rows, with version 1.5.0 for `static` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
+This must return four rows, with version 1.6.0 for `static` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
 
 ## Market conventions
 
@@ -75,9 +79,26 @@ A bond refers to a convention such as `DE_GOVT` with `tblBonds.fkConventionID`. 
 
 Limits of the rules shipped with FiMaLib: `DE_GOVT` describes OTC trading, trades on German exchanges were already settled in T+2 before October 2014. New issues bought in a syndicate or before the issue date have their own settlement date. When T+1 was introduced for US Treasuries has not been researched. `US_FED` has the holidays of the Federal Reserve Banks. On Good Friday and some other days they are open while SIFMA recommends that the market closes.
 
+## Conventions of swaps
+
+`tblSwapRules` has the usual terms of swaps with a reference rate, with periods of validity like those of the bonds. FRAs and floating rate notes use them, too. The reference rate in `tblReferenceRates` provides the daycount convention of the floating leg, the fixing days and the calendar.
+
+| Convention | From | Reference rate | Fixed leg | Floating leg | Payment |
+| --- | --- | --- | --- | --- | --- |
+| `EUR_ESTR_OIS` | 2019-10-02 | `ESTR` | annual, Act/360 | annual, Act/360 | one business day after the end of the period |
+| `EUR_EURIBOR_3M` | 1999-01-01 | `Euribor 3M` | annual, 30/360 | quarterly, Act/360 | at the end of the period |
+| `EUR_EURIBOR_6M` | 1999-01-01 | `Euribor 6M` | annual, 30/360 | semiannual, Act/360 | at the end of the period |
+
+All start two TARGET business days after the trade, and dates are moved with the rule modified following. Euribor is fixed two TARGET days before the period.
+
+    SwapConvention convention = new SwapConventionReader(connection, reader).readConvention("EUR_EURIBOR_6M");
+    InterestRateSwap swap = convention.getRule(tradeDate).createSwap(start, end, 0.025, 0, 10_000_000, true);
+
+**These rows are not fully documented.** Act/360 and the payment lag of `EUR_ESTR_OIS` and the fixing of Euribor follow the product description of LCH from 2019. The other terms are the usual ones, but no source has been checked yet, and neither have changes over time. Swaps in US dollars are missing, because SOFR has a calendar of its own.
+
 ## Daycount conventions
 
-`fldDaycount` in `tblLegs` and `tblConventionRules` is one of these codes:
+`fldDaycount` in `tblLegs`, `tblConventionRules` and `tblReferenceRates` and `fldFixedDaycount` in `tblSwapRules` is one of these codes:
 
 | Code | Convention | Remark |
 | --- | --- | --- |

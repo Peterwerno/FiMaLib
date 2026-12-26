@@ -44,8 +44,8 @@ import org.fimalib.script.ScriptException;
  * @param kind zero, par etc.
  * @param compounding annual, semiannual, continuous or simple
  * @param interpolation svensson or linear
- * @param extrapolation none or flat, not used with svensson, which has a rate
- * for every term
+ * @param extrapolation none, flat or flatStart (only before the first point),
+ * not used with svensson, which has a rate for every term
  * @param date the date of the curve
  * @param parameters the parameters of svensson
  * @param points the rates by their terms in years
@@ -255,7 +255,7 @@ record CurveData(long sourceId, String name, String currency, String kind, Strin
         Map.Entry<Double, Double> after = this.points.ceilingEntry(term);
         if (before == null && after == null) throw new ScriptException(this.name + " has no points on " + this.date);
         if (before == null || after == null) {
-            if (this.extrapolation.equals("flat")) return (before == null ? after : before).getValue();
+            if (this.extrapolation.equals("flat") || (before == null && this.extrapolation.equals("flatStart"))) return (before == null ? after : before).getValue();
             throw new ScriptException(this.name + " has no rate for " + term + " years, only from " + this.points.firstKey()
                     + " to " + this.points.lastKey());
         }

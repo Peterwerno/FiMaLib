@@ -42,6 +42,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 import javax.sql.DataSource;
 import org.fimalib.calc.cal.daycount.DAct_Act_ICMA;
+import org.fimalib.instrument.BondFuture;
+import org.fimalib.instrument.ConversionFactorMethod;
+import org.fimalib.instrument.DeliverableBond;
 import org.fimalib.instrument.FixedRateBond;
 import org.fimalib.script.BuildingBlock;
 import org.fimalib.script.Frame;
@@ -80,7 +83,7 @@ public class MarketDataTest {
                 "The test server already has a FiMaLib database");
         installed = true;
         for (String name : List.of("db/schema-1.0.0", "db/schema-1.1.0", "db/schema-1.2.0", "db/schema-1.3.0",
-                "db/schema-1.4.0", "db/schema-1.5.0", "marketdata/sample")) {
+                "db/schema-1.4.0", "db/schema-1.5.0", "marketdata/sample", "db/schema-1.6.0")) {
             try (InputStream in = MarketDataTest.class.getResourceAsStream("/org/fimalib/" + name + ".sql")) {
                 String script = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("(?m)^--.*$", "");
                 for (String sql : script.split(";\\s*(\\n|$)")) {
@@ -596,6 +599,160 @@ public class MarketDataTest {
 
         assertFails("Zero curve has no rates for 2026-12-20", () -> script.run(Map.of("tradeDate", LocalDate.of(2026, 12, 20),
                 "usCurveName", "Zero curve", "bundCurveName", "Zero curve")));
+    }
+
+    // ---- Swaps ----
+
+    /** The quotes of InterestRateSwapTest, whose results come from QuantLib 1.44.1. */
+    private static final String SWAP_CURVES = "<variable name='x' type='double' value='0'/><variable name='y' type='double' value='0'/>"
+            + "<variable name='estr' type='int' value='0'/><variable name='euribor' type='int' value='0'/>"
+            + "<swapCurve convention='`EUR_ESTR_OIS`' terms='[1/12, 0.5, 1, 2, 5, 10]' rates='[0.0193, 0.0196, 0.0201, 0.0212, 0.0238, 0.0269]' into='estr'/>"
+            + "<swapCurve convention='`EUR_EURIBOR_6M`' discountCurve='estr' fixing='0.0213' fraStarts='[0.5]' fraRates='[0.0218]' "
+            + "terms='[2, 5, 10]' rates='[0.0229, 0.0254, 0.0282]' into='euribor'/>";
+    private static final String BOTH_CURVES = " discountCurve='estr' forwardCurve='euribor' ";
+
+    private static List<?> swaps(String commands) {
+        return swaps(1, "2026-12-23", null, commands);
+    }
+
+    private static List<?> swaps(long user, String tradeDate, String knownAt, String commands) {
+        return (List<?>) run(user, tradeDate, knownAt, SWAP_CURVES + commands + "<out name='all' value='[x, y]'/>").get("all");
+    }
+
+    private static void assertValues(double first, double firstDelta, double second, double secondDelta, List<?> values) {
+        assertEquals(first, (double) values.get(0), firstDelta);
+        assertEquals(second, (double) values.get(1), secondDelta);
+    }
+
+    @Test
+    public void testSwapCurvesLikeQuantLib() {
+        assertValues(0.7613048059779705, 1e-10, 0.7548118427622, 1e-10, swaps("<discountFactor of='estr' to='date(`2036-12-29`)' into='x'/>"
+                + "<discountFactor of='euribor' to='date(`2036-12-29`)' into='y'/>"));
+        // Flat before the first quote, no rates after the last one
+        assertEquals(1, (double) swaps("<discountFactor of='estr' to='date(`2026-12-24`)' into='x'/>").get(0), 1e-3);
+        assertFails("Swap curve ESTR has no rate for", () -> swaps("<discountFactor of='estr' to='date(`2037-06-30`)' into='x'/>"));
+        // The curves work in the other commands, too
+        assertTrue((double) swaps("<bondPrice of='10' curve='estr' into='x'/>").get(0) > 90);
+        assertEquals(0.0282, (double) swaps("<swapRate convention='`EUR_EURIBOR_6M`' term='10'" + BOTH_CURVES + "into='x'/>").get(0), 1e-10);
+        assertEquals(0.0212, (double) swaps("<swapRate convention='`EUR_ESTR_OIS`' term='2' discountCurve='estr' into='x'/>").get(0), 1e-10);
+    }
+
+    @Test
+    public void testSwapValuesLikeQuantLib() {
+        String swap = "<swapValue convention='`EUR_EURIBOR_6M`' start='date(`2024-03-15`)' end='date(`2033-03-15`)' rate='0.025' spread='0.001' "
+                + "notional='1e7' payFixed='%s'" + BOTH_CURVES + "%s into='x' parRate='y'/>";
+        String fixing = "fixingDates='[date(`2026-09-11`)]' fixings='[0.0207]'";
+        assertValues(-13638.693178681191, 0.01, 0.02479009273868205, 1e-9, swaps(swap.formatted("true", fixing)));
+        assertValues(13638.693178681191, 0.01, 0.02479009273868205, 1e-9, swaps(swap.formatted("false", fixing)));
+        assertFails("No fixing of Euribor 6M for 2026-09-11", () -> swaps(swap.formatted("true", "")));
+
+        String fra = "<fraValue convention='`EUR_EURIBOR_6M`' start='date(`2027-09-28`)' rate='0.02' notional='1e7' payFixed='%s'"
+                + BOTH_CURVES + "into='x' parRate='y'/>";
+        assertValues(11300.395367688445, 0.01, 0.022295203491991038, 1e-9, swaps(fra.formatted("true")));
+        assertValues(-11300.395367688445, 0.01, 0.022295203491991038, 1e-9, swaps(fra.formatted("false")));
+
+        String note = "convention='`EUR_EURIBOR_6M`' start='date(`2024-03-15`)' maturity='date(`2033-03-15`)' margin='0.001' "
+                + "settlement='date(`2026-12-28`)'" + BOTH_CURVES + fixing + " into='x' accrued='y'/>";
+        assertValues(98.91939241447969, 1e-8, 0.6268888888888888, 1e-12, swaps("<floaterPrice spread='0.004' " + note));
+        assertValues(0.004, 1e-10, 0.6268888888888888, 1e-12, swaps("<floaterSpread price='98.91939241447969' " + note));
+    }
+
+    /** Fixings follow the same rules for licences and the state of knowledge as all time series. */
+    @Test
+    public void testFixingsFromDatabase() throws SQLException {
+        String swap = "<swapValue convention='`EUR_EURIBOR_6M`' start='date(`2024-03-15`)' end='date(`2033-03-15`)' rate='0.025' spread='0.001' "
+                + "notional='1e7' payFixed='true'" + BOTH_CURVES + "into='x' parRate='y'/>";
+        execute("INSERT INTO fimalib_data.tblSeries (pkSeriesID,fkInstrumentID,fldSeriesName,fkDataSourceID,fldMeasure,fldFrequency,fldUnit) "
+                + "SELECT 90, pkInstrumentID, 'Fixing', 2, 'fixing', 'daily', 'rate' FROM fimalib_static.tblInstruments WHERE fldDescription = 'Euribor 6M'");
+        execute("INSERT INTO fimalib_data.tblSeriesValues (pkSeriesID,pkValueDate,pkVersion,fldValue,fldRecorded,fldStatus,fkRunID) VALUES "
+                + "(90,'2026-09-11',1,0.0207,'2026-09-12','final',1),(90,'2026-09-14',1,0.03,'2026-09-15','final',1)");
+        try {
+            assertEquals(-13638.693178681191, (double) swaps(swap).get(0), 0.01);
+            assertFails("no valid licence for: Vendor", () -> swaps(2, "2026-12-23", null, swap));
+            assertFails("No fixing of Euribor 6M", () -> swaps(1, "2026-12-23", "2026-09-11T12:00:00Z", swap));
+            assertEquals(List.of("Vendor"), result(1, "2026-12-23", null, SWAP_CURVES + swap).sources().stream().map(SourceReference::name).toList());
+        }
+        finally {
+            execute("DELETE FROM fimalib_data.tblSeriesValues WHERE pkSeriesID = 90");
+            execute("DELETE FROM fimalib_data.tblSeries WHERE pkSeriesID = 90");
+        }
+    }
+
+    @Test
+    public void testInvalidSwaps() {
+        String rate = "<swapRate convention='`%s`' term='%s' %s into='x'/>";
+        assertFails("No convention for swaps DE_GOVT", () -> swaps(rate.formatted("DE_GOVT", "2", "discountCurve='estr'")));
+        assertFails("Euribor 6M need a forwardCurve", () -> swaps(rate.formatted("EUR_EURIBOR_6M", "2", "discountCurve='estr'")));
+        assertFails("whole months", () -> swaps(rate.formatted("EUR_ESTR_OIS", "0.3", "discountCurve='estr'")));
+        assertFails("Unknown curve -3", () -> swaps(rate.formatted("EUR_ESTR_OIS", "2", "discountCurve='-3'")));
+        assertFails("in EUR, but Dollar curve in USD", () -> swaps(1, "2026-12-21", null, rate.formatted("EUR_ESTR_OIS", "2", "discountCurve='25'")));
+        assertFails("was derived for 2026-12-23 and not for 2026-12-24", () -> swaps("<marketdata tradeDate='date(`2026-12-24`)'>"
+                + rate.formatted("EUR_ESTR_OIS", "2", "discountCurve='estr'") + "</marketdata>"));
+        assertFails("starts before the trade date", () -> swaps("<swapRate convention='`EUR_ESTR_OIS`' start='date(`2026-12-01`)' term='1' discountCurve='estr' into='x'/>"));
+
+        String curve = "<swapCurve convention='`%s`' terms='[1, 2]' rates='%s' %s into='estr'/>";
+        assertFails("needs a discountCurve", () -> swaps(curve.formatted("EUR_EURIBOR_6M", "[0.02, 0.02]", "")));
+        assertFails("terms has 2 values, but rates has 1", () -> swaps(curve.formatted("EUR_ESTR_OIS", "[0.02]", "")));
+        assertFails("need a term rate", () -> swaps(curve.formatted("EUR_ESTR_OIS", "[0.02, 0.02]", "fixing='0.02'")));
+        assertFails("overnight rate are not supported", () -> swaps("<floaterPrice convention='`EUR_ESTR_OIS`' start='d' maturity='date(`2030-01-01`)' "
+                + "settlement='date(`2026-12-28`)'" + BOTH_CURVES + "into='x'/>"));
+        assertFails("has no rule for 2019-01-02", () -> run(1, "2019-01-02", null, SWAP_CURVES));
+    }
+
+    // ---- Futures ----
+
+    @Test
+    public void testFutures() throws Exception {
+        LocalDate delivery = LocalDate.of(2027, 3, 10);
+        LocalDate settlement = LocalDate.of(2026, 12, 28);
+        BondFuture future = new BondFuture(delivery, 0.06, ConversionFactorMethod.EUREX_ANNUAL);
+        List<DeliverableBond> bonds = List.of(
+                new DeliverableBond(new FixedRateBond(Currency.getInstance("EUR"), LocalDate.of(2025, 2, 15), LocalDate.of(2035, 2, 15), 0.025, 1, new DAct_Act_ICMA()), 95.5),
+                new DeliverableBond(new FixedRateBond(Currency.getInstance("EUR"), LocalDate.of(2025, 2, 15), LocalDate.of(2031, 2, 15), 0.03, 1, new DAct_Act_ICMA()), 99));
+        String factor = "<conversionFactor of='10' delivery='date(`2027-03-10`)' method='`%s`' into='x'/>";
+        assertEquals(future.getConversionFactor(bonds.get(0).bond()), (double) swaps(factor.formatted("eurex")).get(0), EPSILON);
+        assertFails("method must be eurex", () -> swaps(factor.formatted("other")));
+
+        String command = "<variable name='i' type='int' value='0'/><variable name='f' type='double' value='0'/><variable name='r' type='double' value='0'/>"
+                + "<variable name='g' type='double' value='0'/><cheapestToDeliver bonds='[10, 14]' prices='[95.5, 99]' delivery='date(`2027-03-10`)' "
+                + "method='`eurex`' into='i' factor='f' %s/><out name='i' value='i'/><out name='v' value='[f, r, g]'/>";
+        DeliverableBond cheapest = future.getCheapestToDeliver(bonds, settlement, 121);
+        Map<String, Object> values = run(1, "2026-12-23", null, command.formatted("futurePrice='121' impliedRepo='r' grossBasis='g'"));
+        assertEquals(cheapest == bonds.get(0) ? 10L : 14L, values.get("i"));
+        assertPrices(List.of(future.getConversionFactor(cheapest.bond()), future.getImpliedRepoRate(cheapest, settlement, 121),
+                future.getGrossBasis(cheapest, 121)), (List<?>) values.get("v"));
+
+        double fair = future.getFairPrice(bonds, settlement, 0.02);
+        values = run(1, "2026-12-23", null, command.formatted("repoRate='0.02' fairPrice='g'"));
+        assertEquals(fair, (double) ((List<?>) values.get("v")).get(2), EPSILON);
+        assertEquals(future.getCheapestToDeliver(bonds, settlement, fair) == bonds.get(0) ? 10L : 14L, values.get("i"));
+        assertFails("has no coupons", () -> swaps("<conversionFactor of='11' delivery='date(`2027-03-10`)' method='`eurex`' into='x'/>"));
+    }
+
+    @Test
+    public void testSwapExample() throws IOException {
+        Map<String, Object> values = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                .compile(Files.readAllBytes(Path.of("examples/swap-values.xml"))).run().values();
+        assertEquals(-13638.69, (double) values.get("swapValue"), 0.011);
+        assertEquals(2.479, (double) values.get("swapParRate"), 1e-9);
+        assertEquals(98.9194, (double) values.get("floaterPrice"), 1e-9);
+    }
+
+    @Test
+    public void testFutureExample() throws IOException, SQLException {
+        execute("UPDATE fimalib_data.tblSeries SET fldFrequency = 'monthly' WHERE pkSeriesID = 2");
+        try {
+            Map<String, Object> values = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                    .compile(Files.readAllBytes(Path.of("examples/bund-future.xml")))
+                    .run(Map.of("tradeDate", LocalDate.of(2026, 12, 21), "delivery", LocalDate.of(2027, 3, 10), "futurePrice", 123.0,
+                            "yearsFrom", 3.0)).values();
+            assertEquals("Bond 2035", values.get("cheapest"));
+            assertEquals(1L, values.get("bonds"));
+            assertEquals(1L, values.get("withoutPrice"));
+        }
+        finally {
+            execute("UPDATE fimalib_data.tblSeries SET fldFrequency = 'daily' WHERE pkSeriesID = 2");
+        }
     }
 
     // ---- Shares ----
