@@ -73,6 +73,7 @@ final class MarketDataCompiler {
         Expression knownAt = compiler.formula(element, "knownAt", Type.STRING);
         ShareCommands shares = new ShareCommands(this);
         SwapCommands swaps = new SwapCommands(this);
+        OptionCommands options = new OptionCommands(this, swaps);
         FutureCommands futures = new FutureCommands(this);
         PortfolioCommands portfolios = new PortfolioCommands(this);
         Statement[] body = compiler.withStatements(Map.ofEntries(
@@ -99,6 +100,12 @@ final class MarketDataCompiler {
                 entry("fraValue", swaps::fraValue),
                 entry("floaterPrice", (child, c) -> swaps.floater(child, c, false)),
                 entry("floaterSpread", (child, c) -> swaps.floater(child, c, true)),
+                entry("optionValue", (child, c) -> options.option(child, c, false)),
+                entry("optionVolatility", (child, c) -> options.option(child, c, true)),
+                entry("capValue", (child, c) -> options.cap(child, c, false)),
+                entry("capVolatility", (child, c) -> options.cap(child, c, true)),
+                entry("swaptionValue", (child, c) -> options.swaption(child, c, false)),
+                entry("swaptionVolatility", (child, c) -> options.swaption(child, c, true)),
                 entry("conversionFactor", futures::conversionFactor),
                 entry("cheapestToDeliver", futures::cheapestToDeliver),
                 entry("portfolio", portfolios::portfolio),
