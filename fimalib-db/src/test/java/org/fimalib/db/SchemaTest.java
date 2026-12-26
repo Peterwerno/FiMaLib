@@ -90,6 +90,8 @@ class SchemaTest {
         run("schema-1.2.0.sql");
         run("schema-1.3.0.sql");
         upgradeFirstPayments();
+        run("schema-1.5.0.sql");
+        run("roles-1.5.0.sql");
         run("sample-conventions.sql");
     }
 
@@ -128,7 +130,7 @@ class SchemaTest {
 
     @Test
     void versionIsRecordedForEachDatabase() throws SQLException {
-        assertEquals("data 1.0.0, raw 1.0.0, static 1.4.0, user 1.0.0", query("""
+        assertEquals("data 1.0.0, raw 1.0.0, static 1.5.0, user 1.0.0", query("""
                 SELECT group_concat(concat(pkSchemaName, ' ', fldMajorVersion, '.', fldMinorVersion, '.', fldRelease)
                     ORDER BY pkSchemaName SEPARATOR ', ')
                 FROM fimalib_static.tblVersions"""));
@@ -141,6 +143,7 @@ class SchemaTest {
         assertThrows(SQLException.class, () -> run("schema-1.2.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.3.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.4.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.5.0.sql"));
         assertEquals("4", query("SELECT count(*) FROM fimalib_static.tblVersions"));
     }
 
@@ -184,6 +187,22 @@ class SchemaTest {
                 INSERT INTO fimalib_raw.tblRawDeliveries (pkDeliveryID, fkDataSourceID, fkRunID, fldReceived,
                     fldOrigin, fldFormat, fldChecksum, fldSize)
                 VALUES (UUID(), 2, 1, '2026-12-02', 'kurse.csv', 'csv', 'abc', 60)""");
+    }
+
+    /** A share is adjusted with these values, so they must be complete. */
+    @Test
+    void incompleteDividendsAndSplitsAreRejected() throws SQLException {
+        String insert = "INSERT INTO fimalib_static.tblInstrumentEvents (fkInstrumentID, fldEventType, fldEffective, "
+                + "fldValue, fkCurrencyID, fkDataSourceID) SELECT 30, '%s', '2026-05-04', %s, %s, 1 "
+                + "FROM fimalib_static.tblCurrencies LIMIT 1";
+        assertRejected(insert.formatted("dividend", "NULL", "pkfkInstrumentID"));
+        assertRejected(insert.formatted("dividend", "1.5", "NULL"));
+        assertRejected(insert.formatted("dividend", "-1", "pkfkInstrumentID"));
+        assertRejected(insert.formatted("split", "NULL", "NULL"));
+        assertRejected(insert.formatted("split", "0", "NULL"));
+        assertRejected(insert.formatted("bonus", "1", "NULL"));
+        execute(insert.formatted("split", "4", "NULL"));
+        execute(insert.formatted("defaulted", "NULL", "NULL"));
     }
 
     /** Trade numbers that differ in case only are different trades. */

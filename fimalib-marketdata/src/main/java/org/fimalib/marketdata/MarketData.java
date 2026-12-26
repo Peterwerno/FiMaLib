@@ -41,6 +41,8 @@ import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.fimalib.db.BondReader;
 import org.fimalib.instrument.BondException;
+import org.fimalib.instrument.equity.CorporateAction;
+import org.fimalib.instrument.equity.PriceHistory;
 import org.fimalib.script.ScriptException;
 import org.fimalib.script.ScriptRun;
 import org.fimalib.script.SourceReference;
@@ -86,7 +88,7 @@ final class MarketData implements AutoCloseable {
     private record Source(long id, String name) {
     }
 
-    private record Series(long id, Source source, String priceType, String closing, String venue) {
+    private record Series(long id, Source source, String priceType, String closing, String venue, Long currency) {
         @Override
         public String toString() {
             return this.source.name + (this.priceType == null ? "" : ", " + this.priceType)
@@ -347,7 +349,7 @@ final class MarketData implements AutoCloseable {
 
     /**
      * The ranking of the sources on the trade date decides whose description of
-     * the bond is used.
+     * the instrument is used.
      */
     private long bestSource(long id, List<Source> sources) {
         if (sources.size() == 1) return sources.get(0).id;
@@ -368,7 +370,7 @@ final class MarketData implements AutoCloseable {
             }
         }
         if (ranks.isEmpty() || ranks.firstEntry().getValue().size() > 1) {
-            throw new ScriptException("Several sources describe bond " + id + ", choose one with source: "
+            throw new ScriptException("Several sources describe instrument " + id + ", choose one: "
                     + sources.stream().map(Source::name).collect(Collectors.joining("; ")));
         }
 
@@ -427,17 +429,20 @@ final class MarketData implements AutoCloseable {
 
     private List<Series> findSeries(long instrument, SeriesFilter filter) {
         List<Series> series = this.select("""
-                SELECT s.pkSeriesID, d.pkDataSourceID, d.fldSourceName, s.fldPriceType, t.fldSnapCode, n.fldMIC
+                SELECT s.pkSeriesID, d.pkDataSourceID, d.fldSourceName, s.fldPriceType, t.fldSnapCode, n.fldMIC,
+                    s.fkCurrencyID
                 FROM fimalib_data.tblSeries s
                 JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = s.fkDataSourceID
                 LEFT JOIN fimalib_static.tblSnapTimes t ON t.pkSnapTimeID = s.fkSnapTimeID
                 LEFT JOIN fimalib_static.tblVenues n ON n.pkVenueID = s.fkVenueID
                 WHERE s.fkInstrumentID = ? AND s.fldMeasure = ? AND s.fldFrequency = ?
                   AND s.fkSecondInstrumentID IS NULL
-                  AND (? IS NULL OR s.fldQuotation = ?) AND (? IS NULL OR n.fldMIC = ?)
+                  AND (s.fldQuotation = ? OR (? IS NULL
+                      AND (s.fldMeasure <> 'close' OR s.fldQuotation IN ('cleanPercent', 'perUnit'))))
+                  AND (? IS NULL OR n.fldMIC = ?)
                 ORDER BY s.pkSeriesID""",
                 row -> new Series(row.getLong(1), new Source(row.getLong(2), row.getString(3)), row.getString(4),
-                        row.getString(5), row.getString(6)),
+                        row.getString(5), row.getString(6), row.getObject(7, Long.class)),
                 instrument, filter.measure(), filter.frequency(), filter.quotation(), filter.quotation(), filter.venue(), filter.venue());
         if (filter.selection() == null) {
             Rule rule = this.rules(filter).get(0);
@@ -512,6 +517,85 @@ final class MarketData implements AutoCloseable {
         }
 
         return values;
+    }
+
+    // ---- Shares ----
+
+    /**
+     * Returns the prices of a share without the jumps caused by splits and
+     * dividends, or the levels of an equity index. Splits are always removed.
+     * 
+     * @param dividends (boolean) false to keep the jumps caused by dividends
+     * @param eventSource (String) the source of splits and dividends, or null
+     */
+    PriceHistory readAdjusted(long instrument, String source, String priceType, String closing, String quality,
+            String eventSource, boolean dividends, LocalDate from, LocalDate to) {
+        boolean index = this.isIndex(instrument);
+        SeriesFilter filter = new SeriesFilter(source, priceType, closing, quality, null, index ? "indexLevel" : "close",
+                index ? null : "perUnit", null, null);
+        List<Series> series = this.findSeries(instrument, filter);
+        Series prices = this.match(series, this.rules(filter).get(0));
+        TreeMap<LocalDate, Double> values = this.readValues(prices, filter.minQuality(), from, to);
+        if (!values.isEmpty()) this.use(prices.source.id);
+        try {
+            PriceHistory history = new PriceHistory(values);
+            return index || values.isEmpty() ? history : history.adjust(this.readActions(instrument, eventSource,
+                    dividends, prices.currency, values.firstKey(), values.lastKey()));
+        }
+        catch (IllegalArgumentException ex) {
+            throw new ScriptException("Instrument " + instrument + ": " + ex.getMessage(), 0, ex);
+        }
+    }
+
+    private boolean isIndex(long instrument) {
+        List<Boolean> found = this.select("""
+                SELECT 0 FROM fimalib_static.tblShares WHERE pkfkInstrumentID = ?
+                UNION SELECT 1 FROM fimalib_static.tblReferenceRates
+                WHERE pkfkInstrumentID = ? AND fldRateKind = 'equityIndex'""",
+                row -> row.getBoolean(1), instrument, instrument);
+        if (found.isEmpty()) throw new ScriptException("Instrument " + instrument + " is neither a share nor an equity index");
+
+        return found.get(0);
+    }
+
+    /**
+     * Reads the splits and dividends after the first and up to the last day.
+     * They must come from one source, otherwise they would count twice.
+     */
+    private List<CorporateAction> readActions(long instrument, String sourceName, boolean dividends, Long currency,
+            LocalDate first, LocalDate last) {
+        record Event(LocalDate exDate, boolean dividend, double value, Long currency) {
+        }
+
+        List<Source> sources = this.select("""
+                SELECT DISTINCT d.pkDataSourceID, d.fldSourceName FROM fimalib_static.tblInstrumentEvents e
+                JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = e.fkDataSourceID
+                WHERE e.fkInstrumentID = ? AND e.fldEventType IN ('dividend', 'split')""",
+                row -> new Source(row.getLong(1), row.getString(2)), instrument).stream()
+                .filter(source -> sourceName == null || sourceName.equals(source.name)).toList();
+        if (sources.isEmpty()) {
+            if (sourceName == null) return List.of();
+            throw new ScriptException("Instrument " + instrument + " has no dividends and splits from " + sourceName);
+        }
+
+        long source = this.bestSource(instrument, this.accessible(sources));
+        List<Event> events = this.select("""
+                SELECT fldEffective, fldEventType, fldValue, fkCurrencyID FROM fimalib_static.tblInstrumentEvents
+                WHERE fkInstrumentID = ? AND fkDataSourceID = ? AND fldEffective > ? AND fldEffective <= ?
+                  AND fldEventType IN ('dividend', 'split')""",
+                row -> new Event(row.getObject(1, LocalDate.class), row.getString(2).equals("dividend"), row.getDouble(3),
+                        row.getObject(4, Long.class)), instrument, source, first, last).stream()
+                .filter(event -> dividends || !event.dividend).toList();
+        for (Event event : events) {
+            if (event.dividend && !event.currency.equals(currency)) {
+                throw new ScriptException("Instrument " + instrument + ": the dividend of " + event.exDate
+                        + " and the prices have different currencies");
+            }
+        }
+        if (!events.isEmpty()) this.use(source);
+
+        return events.stream().map(event -> event.dividend ? CorporateAction.dividend(event.exDate, event.value)
+                : CorporateAction.split(event.exDate, event.value)).toList();
     }
 
     // ---- Curves ----

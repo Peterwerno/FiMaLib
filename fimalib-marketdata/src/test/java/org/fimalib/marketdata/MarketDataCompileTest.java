@@ -65,6 +65,7 @@ public class MarketDataCompileTest {
         "<marketdata tradeDate='d'><bondPrice of='1' into='x'/></marketdata> ~ Either yield or curve",
         "<marketdata tradeDate='d'><bondPrice of='1' yield='1' curve='1' into='x'/></marketdata> ~ Either yield or curve",
         "<marketdata tradeDate='d'><bondPrice of='1' yield='1' spread='1' into='x'/></marketdata> ~ spread needs a curve",
+        "<marketdata tradeDate='d'><beta of='1' market='2' from='d' into='x' alpha='x'/></marketdata> ~ alpha needs riskFree",
         "<marketdata/> ~ tradeDate",
         "<procedure name='p'><quote of='1' into='x'/></procedure> ~ <quote> is not allowed here"})
     public void testInvalidScripts(String body, String message) {

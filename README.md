@@ -7,12 +7,12 @@ Financial Mathematics Library – the open source financial maths library and ma
 | Module | Contents |
 | --- | --- |
 | `fimalib-calc` | Numbers, matrices, formula parser, calendars and holiday rules, daycount conventions |
-| `fimalib-instrument` | Yield curves (linear, cubic splines, Svensson) and valuation of fixed rate bonds and bills with a yield or a zero curve, forward rates, swaps, FRAs and floating rate notes with separate curves for discounting and forward rates, bond futures, market conventions |
+| `fimalib-instrument` | Yield curves (linear, cubic splines, Svensson) and valuation of fixed rate bonds and bills with a yield or a zero curve, forward rates, swaps, FRAs and floating rate notes with separate curves for discounting and forward rates, bond futures, market conventions, volatility, correlation, beta and alpha of shares |
 | `fimalib-script` | [XML based script language](fimalib-script/README.md) with formulas, lists, loops, procedures and error handling |
 | `fimalib-simulation` | Monte Carlo simulation as a building block of the script language |
 | `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB, reading bonds with their market conventions |
-| `fimalib-import` | [Import](fimalib-import/README.md) of German and US government bonds from official sources |
-| `fimalib-marketdata` | [Bonds and prices](fimalib-marketdata/README.md) from the database as a building block of the script language, and a program that runs scripts |
+| `fimalib-import` | [Import](fimalib-import/README.md) of German and US government bonds from official sources, and of own share prices |
+| `fimalib-marketdata` | [Bonds, shares and prices](fimalib-marketdata/README.md) from the database as a building block of the script language, and a program that runs scripts |
 | `FiMaLibDB` | Old database layer (NetBeans project), not part of the Maven build, to be replaced |
 
 The calculation modules must not depend on a database. `fimalib-db` depends on them, never the other way round.
@@ -57,6 +57,19 @@ ZeroCurve curve = new ZeroCurveBootstrapper(tradeDate,
         new DAct_365(), Compounding.CONTINUOUS)
         .addParRates(parRates, 2, new DAct_Act_ICMA())
         .build();
+```
+
+Shares, with prices as they were traded (package `org.fimalib.instrument.equity`):
+
+```java
+PriceHistory share = new PriceHistory(prices).adjust(List.of(
+        CorporateAction.split(LocalDate.of(2026, 6, 8), 4),
+        CorporateAction.dividend(LocalDate.of(2026, 5, 12), 1.25)));
+ReturnAnalysis weekly = new ReturnAnalysis(ReturnPeriod.WEEKLY, LocalDate.of(2026, 12, 23));
+
+double volatility = weekly.getVolatility(share).value();
+ReturnAnalysis.MarketModel model = weekly.getMarketModel(share, index, date -> 0.02);
+double beta = model.beta();
 ```
 
 ### Forward rates, swaps and floating rate notes

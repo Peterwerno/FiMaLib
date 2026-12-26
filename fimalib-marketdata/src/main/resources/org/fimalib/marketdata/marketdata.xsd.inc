@@ -186,3 +186,82 @@
       <xs:attribute name="date" type="name"/>
     </xs:complexType>
   </xs:element>
+
+  <xs:element name="adjustedQuotes" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="from" type="formula" use="required"/>
+      <xs:attribute name="dates" type="name" use="required"/>
+      <xs:attribute name="values" type="name" use="required"/>
+      <xs:attribute name="to" type="formula"/>
+      <xs:attribute name="returns" type="formula"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="priceType" type="formula"/>
+      <xs:attribute name="closing" type="formula"/>
+      <xs:attribute name="quality" type="formula"/>
+      <xs:attribute name="eventSource" type="formula"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="volatility" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="from" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="to" type="formula"/>
+      <xs:attribute name="returns" type="formula"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="priceType" type="formula"/>
+      <xs:attribute name="closing" type="formula"/>
+      <xs:attribute name="quality" type="formula"/>
+      <xs:attribute name="eventSource" type="formula"/>
+      <xs:attribute name="period" type="formula"/>
+      <xs:attribute name="periodsPerYear" type="formula"/>
+      <xs:attribute name="observations" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="correlation" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="with" type="formula" use="required"/>
+      <xs:attribute name="from" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="to" type="formula"/>
+      <xs:attribute name="returns" type="formula"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="priceType" type="formula"/>
+      <xs:attribute name="closing" type="formula"/>
+      <xs:attribute name="quality" type="formula"/>
+      <xs:attribute name="eventSource" type="formula"/>
+      <xs:attribute name="withSource" type="formula"/>
+      <xs:attribute name="period" type="formula"/>
+      <xs:attribute name="periodsPerYear" type="formula"/>
+      <xs:attribute name="observations" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="beta" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="market" type="formula" use="required"/>
+      <xs:attribute name="from" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="to" type="formula"/>
+      <xs:attribute name="returns" type="formula"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="priceType" type="formula"/>
+      <xs:attribute name="closing" type="formula"/>
+      <xs:attribute name="quality" type="formula"/>
+      <xs:attribute name="eventSource" type="formula"/>
+      <xs:attribute name="marketSource" type="formula"/>
+      <xs:attribute name="period" type="formula"/>
+      <xs:attribute name="periodsPerYear" type="formula"/>
+      <xs:attribute name="riskFree" type="formula"/>
+      <xs:attribute name="error" type="name"/>
+      <xs:attribute name="alpha" type="name"/>
+      <xs:attribute name="alphaError" type="name"/>
+      <xs:attribute name="rSquared" type="name"/>
+      <xs:attribute name="observations" type="name"/>
+    </xs:complexType>
+  </xs:element>

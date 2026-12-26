@@ -80,7 +80,7 @@ public class MarketDataTest {
                 "The test server already has a FiMaLib database");
         installed = true;
         for (String name : List.of("db/schema-1.0.0", "db/schema-1.1.0", "db/schema-1.2.0", "db/schema-1.3.0",
-                "db/schema-1.4.0", "marketdata/sample")) {
+                "db/schema-1.4.0", "db/schema-1.5.0", "marketdata/sample")) {
             try (InputStream in = MarketDataTest.class.getResourceAsStream("/org/fimalib/" + name + ".sql")) {
                 String script = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("(?m)^--.*$", "");
                 for (String sql : script.split(";\\s*(\\n|$)")) {
@@ -322,7 +322,7 @@ public class MarketDataTest {
         assertEquals(0.02, run(1, "2026-12-23", null, command.formatted("")).get("c"));
         assertEquals(0.01, run(1, "2026-12-23", null, command.formatted("source='`Public`'")).get("c"));
         assertEquals(0.01, run(2, "2026-12-23", null, command.formatted("")).get("c"));
-        assertFails("Several sources describe bond 13", () -> run(1, "2025-12-31", null, command.formatted("")));
+        assertFails("Several sources describe instrument 13", () -> run(1, "2025-12-31", null, command.formatted("")));
     }
 
     /** Settlement in T+2, from 11 October 2027 in T+1. */
@@ -596,6 +596,110 @@ public class MarketDataTest {
 
         assertFails("Zero curve has no rates for 2026-12-20", () -> script.run(Map.of("tradeDate", LocalDate.of(2026, 12, 20),
                 "usCurveName", "Zero curve", "bundCurveName", "Zero curve")));
+    }
+
+    // ---- Shares ----
+
+    /** 103 * 108 / (108 + 2) is the price before the dividend. */
+    @Test
+    public void testAdjustedQuotes() {
+        assertPrices(List.of(100.0, 102.0, 101.0, 105.0, 103.0, 108.0), adjusted(30, "returns='`price`'"));
+        double dividend = 108.0 / 110;
+        assertPrices(List.of(100 * dividend, 102 * dividend, 101 * dividend, 105 * dividend, 103 * dividend, 108.0), adjusted(30, ""));
+        // Actions after the last or on the first day have no effect
+        assertPrices(List.of(400.0, 408.0, 404.0), adjusted(30, "to='date(`2026-01-07`)'"));
+        assertPrices(List.of(105.0, 103.0), adjusted(30, "from='date(`2026-01-08`)' to='date(`2026-01-09`)'"));
+        assertPrices(List.of(50.0, 50.5, 50.2, 51.5, 51.0, 52.4), adjusted(31, ""));
+        assertPrices(List.of(), adjusted(30, "to='date(`2026-01-01`)'"));
+
+        // Splits of one source only, by default of the first one in the ranking
+        assertPrices(List.of(100.0, 102.0, 101.0, 105.0, 103.0, 108.0), adjusted(32, ""));
+        assertPrices(List.of(200.0, 204.0, 202.0, 105.0, 103.0, 108.0), adjusted(32, "eventSource='`Vendor`'"));
+        assertFails("has no dividends and splits from Unknown", () -> adjusted(32, "eventSource='`Unknown`'"));
+        assertFails("different currencies", () -> adjusted(33, ""));
+        assertEquals(6, adjusted(33, "returns='`price`'").size());
+        assertFails("neither a share nor an equity index", () -> adjusted(10, ""));
+        assertFails("neither a share nor an equity index", () -> adjusted(4, ""));
+        assertFails("returns must be total or price", () -> adjusted(30, "returns='`net`'"));
+        assertFails("has no time series close", () -> adjusted(30, "source='`Vendor`'"));
+        // Shares need no quotation
+        assertEquals(108.0, run(1, "2026-01-12", null, "<variable name='x' type='double' value='0'/>"
+                + "<quote of='30' into='x'/><out name='x' value='x'/>").get("x"));
+    }
+
+    /** The same numbers as in ReturnAnalysisTest. */
+    @Test
+    public void testShareStatistics() {
+        String period = " from='date(`2026-01-01`)' returns='`price`' ";
+        String variables = "<variable name='x' type='double' value='0'/><variable name='n' type='int' value='0'/>";
+        String out = "<out name='x' value='x'/><out name='n' value='n'/>";
+        Map<String, Object> values = run(1, "2026-01-12", null, variables + "<volatility of='30'" + period
+                + "into='x' observations='n'/>" + out);
+        assertEquals(0.4648522144996327, (double) values.get("x"), EPSILON);
+        assertEquals(5L, values.get("n"));
+        values = run(1, "2026-01-12", null, variables + "<correlation of='30' with='31'" + period
+                + "into='x' observations='n'/>" + out);
+        assertEquals(0.9945705678465577, (double) values.get("x"), EPSILON);
+        assertEquals(5L, values.get("n"));
+
+        values = run(1, "2026-01-12", null, "<variable name='v' type='double[]' value='[]'/>"
+                + "<variable name='b' type='double' value='0'/><variable name='be' type='double' value='0'/>"
+                + "<variable name='a' type='double' value='0'/><variable name='ae' type='double' value='0'/>"
+                + "<variable name='r' type='double' value='0'/><beta of='30' market='31'" + period
+                + "riskFree='0.02' into='b' error='be' alpha='a' alphaError='ae' rSquared='r'/><out name='v' value='[b, be, a, ae, r]'/>");
+        assertPrices(List.of(1.7068659599229288, 0.10331806006772391, -0.09308698545572623, 0.4718977577669238,
+                0.9891275553103354), (List<?>) values.get("v"));
+
+        // The dividend raises the last return
+        double total = (double) run(1, "2026-01-12", null, variables + "<volatility of='30' from='date(`2026-01-01`)' into='x'/>" + out).get("x");
+        assertTrue(total > 0.4649, "" + total);
+        assertEquals(0.4648522144996327 * Math.sqrt(250.0 / 252), (double) run(1, "2026-01-12", null, variables
+                + "<volatility of='30'" + period + "periodsPerYear='250' into='x'/>" + out).get("x"), EPSILON);
+
+        String volatility = variables + "<volatility of='30'" + period + "%s into='x'/>" + out;
+        assertFails("At least 2 returns are needed, but there are only 0",
+                () -> run(1, "2026-01-12", null, volatility.formatted("period='`weekly`'")));
+        assertFails("period must be daily", () -> run(1, "2026-01-12", null, volatility.formatted("period='`yearly`'")));
+        assertFails("no valid licence", () -> run(3, "2026-01-12", null, volatility.formatted("")));
+    }
+
+    /** Events without a licence make the prices wrong, so they must not be ignored. */
+    @Test
+    public void testLicenceOfEvents() throws SQLException {
+        String command = "<variable name='x' type='double' value='0'/><volatility of='30' from='date(`2026-01-01`)' "
+                + "to='date(`2026-01-12`)' into='x'/>";
+        execute("UPDATE fimalib_static.tblInstrumentEvents SET fkDataSourceID = 2 WHERE fkInstrumentID = 30");
+        try {
+            assertEquals(List.of("Public", "Vendor"), sources(1, command).stream().map(SourceReference::name).toList());
+            assertFails("no valid licence for: Vendor", () -> sources(2, command));
+        }
+        finally {
+            execute("UPDATE fimalib_static.tblInstrumentEvents SET fkDataSourceID = 1 WHERE fkInstrumentID = 30");
+        }
+        assertEquals(List.of("Public"), sources(1, command).stream().map(SourceReference::name).toList());
+    }
+
+    @Test
+    public void testShareExample() throws IOException {
+        Script script = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                .compile(Files.readAllBytes(Path.of("examples/share-statistics.xml")));
+        Map<String, Object> values = script.run(Map.of("shareCode", "SHARE", "marketCode", "INDEX",
+                "from", LocalDate.of(2026, 1, 1), "tradeDate", LocalDate.of(2026, 1, 12), "period", "daily")).values();
+        assertEquals("SHARE", values.get("share"));
+        assertEquals(5L, values.get("returns"));
+        assertTrue((double) values.get("beta") > 1.7);
+    }
+
+    private static List<?> adjusted(long id, String attributes) {
+        return (List<?>) run(1, "2026-01-12", null, "<variable name='ds' type='date[]' value='[]'/>"
+                + "<variable name='vs' type='double[]' value='[]'/><adjustedQuotes of='" + id + "' "
+                + (attributes.contains("from=") ? "" : "from='date(`2026-01-01`)' ") + attributes
+                + " dates='ds' values='vs'/><out name='v' value='vs'/>").get("v");
+    }
+
+    private static void assertPrices(List<Double> expected, List<?> values) {
+        assertEquals(expected.size(), values.size());
+        for (int i = 0; i < expected.size(); i++) assertEquals(expected.get(i), (double) values.get(i), 1e-10);
     }
 
     @Test

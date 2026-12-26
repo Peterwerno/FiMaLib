@@ -1,6 +1,6 @@
 # FiMaLib Market Data
 
-A building block of the [script language](../fimalib-script/README.md) that reads bonds, prices and yield curves from the [FiMaLib database](../fimalib-db/README.md), and a program that runs scripts from the command line. It never writes to the database.
+A building block of the [script language](../fimalib-script/README.md) that reads bonds, shares, prices and yield curves from the [FiMaLib database](../fimalib-db/README.md), and a program that runs scripts from the command line. It never writes to the database.
 
 ```xml
 <variable name="id" type="int" value="0"/>
@@ -25,7 +25,7 @@ With a curve instead of a yield:
 
 ## Running a script
 
-[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. See [fimalib-import](../fimalib-import/README.md).
+[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). See [fimalib-import](../fimalib-import/README.md).
 
     mvn package
     export FIMALIB_DB_URL=jdbc:mariadb://localhost/ FIMALIB_DB_USER=fimalib FIMALIB_DB_PASSWORD=... FIMALIB_USER_ID=...
@@ -69,6 +69,10 @@ Attributes in *italics* name variables that receive a result. They have to exist
 | `<forwardRate of start term compounding>` *into date* | Calculates the zero rate for a term in years that begins `start` years after the trade date, e.g. the rate for one year in five years with `start="5" term="1"`. `compounding` as in `zeroRate` |
 | `<parRate of term>` *into date* | Reads the par rate for a term in years |
 | `<discountFactor of to>` *into date* | Calculates the discount factor from the trade date to another date |
+| `<adjustedQuotes of from to ...>` *dates values* | Reads the prices of a [share](#shares) without the jumps caused by splits and dividends |
+| `<volatility of from to ...>` *into observations* | Calculates the volatility per year |
+| `<correlation of with from to ...>` *into observations* | Calculates the correlation of the returns of two shares or indices |
+| `<beta of market from to riskFree ...>` *into error alpha alphaError rSquared observations* | Calculates beta and, with `riskFree`, alpha per year of a share against an index. `error` and `alphaError` are the standard errors |
 
 Settlement date and yield formula follow from the [market convention](../fimalib-db/README.md#market-conventions) on the trade date. Numbers of instruments are valid in one installation only.
 
@@ -82,8 +86,8 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 | `priceType` | `'bid'`, `'mid'`, `'reference'` | any |
 | `closing` | `'COB_EU'` | any |
 | `quality` | `'silver'`, `'gold'` | `'silver'` |
-| `measure` | `'close'`, `'yield'`, `'fixing'` | `'close'` |
-| `quotation` | `'cleanPercent'`, `'dirtyPercent'` | `'cleanPercent'` for `close`, otherwise any |
+| `measure` | `'close'`, `'yield'`, `'fixing'`, `'indexLevel'` | `'close'` |
+| `quotation` | `'cleanPercent'`, `'dirtyPercent'` | `'cleanPercent'` (bonds) or `'perUnit'` (shares) for `close`, otherwise any |
 | `frequency` | `'daily'`, `'monthly'` | `'daily'` |
 | `venue` | `'XFRA'` | any |
 
@@ -108,11 +112,37 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 - Before the first term, the zero rate is constant. After the last term, the script fails unless the definition of the curve says `flat`.
 - The derived rates are not stored in the database and are not published by the source.
 
+### Shares
+
+```xml
+<beta of="share" market="index" from="date('2023-12-29')" period="'weekly'" riskFree="0.02" into="beta" alpha="alpha"/>
+```
+
+| Attribute | Values | Default |
+| --- | --- | --- |
+| `from`, `to` | First and last day of the prices | `to`: trade date |
+| `returns` | `'total'` with dividends, `'price'` without | `'total'` |
+| `period` | `'daily'`, `'weekly'`, `'monthly'` | `'daily'` |
+| `periodsPerYear` | Number for converting to a year | 252, 52 or 12 |
+| `source`, `priceType`, `closing`, `quality` | As for `quote`. `source` is that of the prices of `of` | any, `'silver'` |
+| `withSource`, `marketSource` | Source of the prices of the second instrument | any |
+| `eventSource` | Source of the dividends and splits | the first one in `tblSourcePriorities` |
+
+- **Splits** are always removed. **Dividends** are reinvested at the next price, before taxes. The last price stays as it is.
+- **Volatility and correlation** use logarithmic returns, and the volatility divides by n - 1. **Beta and alpha** use simple returns.
+- **Risk free rate:** one rate for the whole period, as simple interest with Act/365. It is subtracted from both returns. Alpha is multiplied by the periods per year, without compounding.
+- **Two instruments** are compared on their common days only. If one market was closed, the return over the gap counts for both.
+- **Weeks and months** end with their last price. The last one is left out if it is not over on `to`. A daily return after days without a price covers the whole gap.
+- **Choose a suitable index.** A price index such as the EURO STOXX 50 contains no dividends. Compared with total returns, alpha is then too high by about the dividend yield of the index. The DAX contains them.
+- **Closing times:** if the markets close at different times, daily correlation and beta are too low. Weekly returns reduce this.
+- **Currencies** are not converted, each return is in the currency of its prices. The currency of the dividends must be that of the prices.
+- **Alpha is uncertain.** Look at `alphaError` before using it.
+
 ### Repeating a calculation
 
 - The trade date is always given by the script. There is no function for the current date.
 - `knownAt` uses only prices, curves and reviews that were recorded up to this time. Without it, the start of the run counts. Pass it if a result has to be repeated later.
-- The terms of bonds, codes, conventions, definitions of curves, rankings and licences have no history. If they are changed, results can change.
+- The terms of bonds, dividends, splits, codes, conventions, definitions of curves, rankings and licences have no history. If they are changed, results can change.
 
 ## Sources
 
@@ -137,6 +167,7 @@ The result of a script names every source it got data from, each one once: `Scri
 
 - Curves with cubic splines and histories of curves are not supported yet.
 - Swaps, forward rate agreements and floating rate notes can be valued in Java, but not in scripts yet, and there is no source for swap rates.
+- Shares cannot be chosen by venue or with a `selection`, and `quality` covers their prices only, not dividends and splits. The risk free rate cannot follow a curve over time.
 - Single trades (`tblPriceObservations`) and results of auctions cannot be read yet.
 - Reading licensed data is not recorded in `tblAccessLog`, and runs are not recorded in `tblRuns`.
 - Floating rate, inflation linked and callable bonds in the database have prices, but no terms and yields.
