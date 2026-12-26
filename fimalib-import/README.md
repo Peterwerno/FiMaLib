@@ -1,6 +1,6 @@
 # FiMaLib Import
 
-Imports German and US government bonds and yield curves from official sources into the [FiMaLib database](../fimalib-db/README.md), and own files with share prices.
+Imports German and US government bonds, yield curves and economic indicators of all countries from official sources into the [FiMaLib database](../fimalib-db/README.md), and own files with share prices.
 
 | Command | Source | Contents |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ Imports German and US government bonds and yield curves from official sources in
 | `bund-curve [date]` | Bundesbank | Zero curve of German government securities, daily since 1997-08-07 |
 | `ecb-curves [date]` | ECB | Zero curves of euro area governments, AAA and all ratings, daily since 2004-09-06 |
 | `us-curve [date]` | US Treasury | Par curve, daily since 1990. Always whole years |
+| `indicators` | World Bank | [GDP, inflation and 35 other indicators](#economic-indicators) of all countries, yearly since 1960 |
 | `shares <file>` | Own file | List, prices, or dividends and splits of [shares, indices and futures](#own-share-data) |
 
 ## Usage
@@ -27,6 +28,8 @@ Install the database schema first. The account needs the role `fimalib_app`.
 First import, in this order: `bunds`, `bunds-history`, `bund-auctions-history`, `bund-prices`, `us-auctions 1979-01-01`. After that `bund-prices` daily, `bund-auctions` and `us-auctions` weekly, `bunds` monthly.
 
 The curves do not depend on the other imports. For the whole history use `bund-curve 1997-08-07`, `ecb-curves 2004-09-06` and `us-curve 1990-01-01`, after that all three daily without a date.
+
+The indicators need schema 1.10.0 and do not depend on the other imports either. The World Bank updates them a few times a year, so once a month is enough. Every import stores all files again as raw data, because each file of the World Bank is different, even if no value has changed.
 
 All commands except `us-auctions` and `shares` accept a file or an address instead of the default. `bund-prices` also reads the monthly files of the Bundesbank ("Kurse und Renditen börsennotierter Bundeswertpapiere"), which contain all days of a month.
 
@@ -64,6 +67,28 @@ Find the records that need attention:
 - **Before 1999** the zero curve of the Bundesbank is based on securities in Deutsche Mark, but it is stored as a curve in euro.
 - A different value for a known date becomes a new version of the whole curve.
 
+## Economic indicators
+
+`indicators` loads one file for each of the 37 indicators from the [World Development Indicators](https://databank.worldbank.org/source/world-development-indicators):
+
+| Topic | Indicators in `tblIndicators` |
+| --- | --- |
+| National accounts | `GDP_USD`, `GDP_PPP`, `GDP_GROWTH`, `GDP_PER_CAPITA_USD`, `GDP_PER_CAPITA_PPP`, `GDP_PER_CAPITA_GROWTH`, `INVESTMENT`, `GROSS_SAVINGS`, `AGRICULTURE_SHARE`, `INDUSTRY_SHARE`, `SERVICES_SHARE` |
+| Prices | `INFLATION`, `CPI`, `GDP_DEFLATOR_GROWTH` |
+| Labour | `UNEMPLOYMENT`, `YOUTH_UNEMPLOYMENT`, `LABOUR_PARTICIPATION` |
+| Population | `POPULATION`, `POPULATION_GROWTH`, `POPULATION_65_PLUS`, `LIFE_EXPECTANCY` |
+| Government | `CENTRAL_GOVERNMENT_DEBT`, `CENTRAL_GOVERNMENT_BALANCE`, `CENTRAL_GOVERNMENT_REVENUE`, `CENTRAL_GOVERNMENT_TAXES`, `GOVERNMENT_CONSUMPTION` |
+| External | `CURRENT_ACCOUNT`, `EXPORTS`, `IMPORTS`, `FDI_INFLOWS`, `RESERVES_USD`, `EXTERNAL_DEBT` |
+| Money | `EXCHANGE_RATE_USD`, `LENDING_RATE`, `REAL_INTEREST_RATE`, `BROAD_MONEY`, `PRIVATE_CREDIT` |
+
+- **Countries** are found by their code with three letters. A country that is missing in `tblCountries` fails.
+- **Groups:** Only the values of the European Union and the euro area are imported. The other aggregates of the World Bank have a different composition than the groups of FiMaLib. The aggregates are calculated by the World Bank and can differ from those of Eurostat.
+- **Government debt** is that of the central government only. It is lower than the general government debt of the Maastricht criteria, and many countries do not report it: the only value for Germany is that of 1990.
+- **Implausible values** of the source are kept. In the version of 16 December 2026, these are above all the government figures of Somalia (a debt of 1,220,000% of GDP), single early years of Spain and Sudan, and money and credit of Sierra Leone, Somalia and Syria. Check extreme values before using them.
+- **Unemployment** and labour force participation are modelled estimates of the ILO, so that countries can be compared. They differ from national figures.
+- **Revisions** become a new version. A value that the World Bank removes is withdrawn.
+- **Another indicator** needs a row in `tblIndicators` and its code in `WorldBankIndicators`. Check its licence first: `https://api.worldbank.org/v2/sources/2/series/<code>/metadata` names it.
+
 ## Own share data
 
 `shares` imports CSV files. The heading decides what a file contains, the columns can have any order. Import the list first.
@@ -98,6 +123,7 @@ The first import creates the sources and their licences. Check them before the d
 
 - **US Treasury, Finanzagentur:** Accessible for everybody, with the credit line in `tblLicences`. The Finanzagentur asks for a copy of publications that use its content.
 - **Curves:** Accessible for everybody, with the credit line. The Bundesbank permits storing and passing on for private and business use and the ECB free reuse, both only unaltered and with the source. The Treasury has no terms for its rates, but works of the US government have no copyright in the US.
+- **World Bank:** Accessible for everybody under CC BY 4.0, with the credit line and the original source in `tblIndicatorSources`. The World Bank states this licence for each of the 37 indicators (checked on 26 December 2026).
 - **Bundesbank prices:** Not accessible for anybody until an administrator adds a group to `tblLicenceGroups`. The prices are determined at the Frankfurt Stock Exchange. The Bundesbank should confirm that they may be published.
 - **ISIN and CUSIP:** Stored to recognise the securities, but without a licence, so FiMaLib must not show or export them. The raw data contains them too. Their use has to be clarified first.
 
@@ -108,4 +134,5 @@ The first import creates the sources and their licences. Check them before the d
 - Bonds have the first interest payment only if the source provides it. For German bonds with a long first coupon it is taken from the accrued interest in the prices of the Bundesbank, so `bund-prices` completes it and stores the Bundesbank as the source of this date.
 - The base value of the index is missing for German inflation linked bonds.
 - Own share prices have one source, `Own share data`, whoever they come from. Other parallel series of the same share (venues, closing times) cannot be imported yet.
+- Indicators are yearly only and have no forecasts. Taiwan has no values, because the World Bank does not publish any.
 - Prices of US securities are auction prices only. The sources used here have no daily prices.

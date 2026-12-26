@@ -20,6 +20,8 @@ The database schema of FiMaLib for MariaDB 10.11 or later, `BondReader`, which r
 | [`schema-1.8.0.sql`](src/main/resources/org/fimalib/db/schema-1.8.0.sql) | Upgrade: options, caps, floors and swaptions in portfolios |
 | [`schema-1.9.0.sql`](src/main/resources/org/fimalib/db/schema-1.9.0.sql) | Upgrade: all countries, groups of countries, supranational issuers |
 | [`roles-1.9.0.sql`](src/main/resources/org/fimalib/db/roles-1.9.0.sql) | Rights of the role on the new tables |
+| [`schema-1.10.0.sql`](src/main/resources/org/fimalib/db/schema-1.10.0.sql) | Upgrade: economic indicators of countries |
+| [`roles-1.10.0.sql`](src/main/resources/org/fimalib/db/roles-1.10.0.sql) | Rights of the role on the new tables |
 
 ## Databases
 
@@ -51,14 +53,16 @@ Version 1.0.0 covers government bonds, prices, time series, curves, licences, da
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.8.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.9.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < roles-1.9.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < schema-1.10.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < roles-1.10.0.sql
 
-To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0. The import `shares` and every script with market data need 1.7.0, portfolios 1.8.0, `<bonds>` in scripts 1.9.0, `BondReader` needs 1.3.0 or later.
+To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0. The import `shares` and every script with market data need 1.7.0, portfolios 1.8.0, `<bonds>` in scripts 1.9.0, the import `indicators` 1.10.0, `BondReader` needs 1.3.0 or later.
 
 The first script never drops or overwrites anything. It stops at once if `fimalib_raw` already exists. Check that it was completed:
 
     SELECT * FROM fimalib_static.tblVersions;
 
-This must return four rows, with version 1.9.0 for `static`, 1.2.0 for `data` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
+This must return four rows, with version 1.10.0 for `static`, 1.3.0 for `data` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
 
 ## Market conventions
 
@@ -162,6 +166,27 @@ All start two TARGET business days after the trade, and dates are moved with the
 - **Calendar of `BUS_252`:** `fkPaymentCalendarID` in `tblLegs`, for Brazil the calendar `BR_ANBIMA`. If the daycount comes from the market convention, its settlement calendar is used. Without a calendar, every calculation fails.
 - **Regular coupons do not depend on the daycount convention.** A regular period pays the coupon divided by the frequency, only accrued interest and irregular periods are counted in days.
 - **Brazilian government bonds are not supported yet.** Their yield is compounded over business days / 252, and the coupons of the NTN-F are compounded as well. This needs its own yield method.
+
+## Economic indicators
+
+`tblIndicators` has the indicators, such as `GDP_USD`, `GDP_GROWTH` and `INFLATION`. Their codes, units and definitions do not depend on the source. Each combination of indicator, country and source is one row in `tblSeries` with `fldMeasure` = `indicator`, and its values are in `tblSeriesValues`. `fkInstrumentID` is the country or a country group.
+
+    SELECT c.fldCountryCode, year(v.pkValueDate) AS fldYear, v.fldValue
+    FROM fimalib_data.tblSeries s
+    JOIN fimalib_static.tblIndicators i ON i.pkIndicatorID = s.fkIndicatorID
+    JOIN fimalib_static.tblCountries c ON c.pkfkInstrumentID = s.fkInstrumentID
+    JOIN fimalib_data.tblSeriesValues v ON v.pkSeriesID = s.pkSeriesID
+    WHERE i.fldIndicatorCode = 'INFLATION' AND c.fldCountryCode IN ('DE', 'FR') AND v.pkValueDate >= '2015-12-31'
+      AND v.fldValue IS NOT NULL
+      AND v.pkVersion = (SELECT max(x.pkVersion) FROM fimalib_data.tblSeriesValues x
+          WHERE x.pkSeriesID = v.pkSeriesID AND x.pkValueDate = v.pkValueDate)
+    ORDER BY c.fldCountryCode, v.pkValueDate;
+
+- **Units:** `rate` is a decimal number, 0.05 = 5%. This includes shares of GDP, so a debt of 1.2 is 120% of GDP. `amount` has a currency, `internationalDollar` is an amount at purchasing power parity, `localPerUSD` are units of the local currency for one US dollar.
+- **Dates:** `pkValueDate` is the last day of the period. Yearly values have 31 December, even if the fiscal year of a country ends earlier.
+- **Revisions** are new versions with their time of recording, so an old calculation can be repeated with the values known at that time.
+- **Definitions:** `tblIndicatorSources` has the key, name and definition of the indicator at each source, and who collected the data. This belongs to the credit line.
+- **Own indicators** can be added to `tblIndicators`. Their numbers start at 1000.
 
 ## Portfolios
 
