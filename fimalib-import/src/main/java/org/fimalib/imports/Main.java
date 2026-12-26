@@ -66,6 +66,7 @@ public final class Main {
             "bund-curve", new Command(new BundCurve(), BundCurve::addresses, true),
             "ecb-curves", new Command(new EcbCurves(), EcbCurves::addresses, true),
             "us-curve", new Command(new TreasuryCurve(), TreasuryCurve::addresses, true),
+            "indicators", new Command(new WorldBankIndicators(), from -> WorldBankIndicators.addresses(), false),
             "shares", new Command(new Shares(), from -> List.of(), false));
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
@@ -89,6 +90,7 @@ public final class Main {
                       bund-curve [date]      German zero curve of the Bundesbank, dates as above
                       ecb-curves [date]      euro area zero curves of the ECB
                       us-curve [date]        US Treasury par curve, always whole years
+                      indicators             GDP, inflation and other indicators of all countries, World Bank
                       shares <file>          own list, prices or events of shares, indices and futures
                     Environment: FIMALIB_DB_URL, FIMALIB_DB_USER, FIMALIB_DB_PASSWORD, FIMALIB_ARCHIVE (optional)""");
             System.exit(2);
@@ -102,8 +104,18 @@ public final class Main {
                 importTreasury(imports, from);
             } else {
                 Command command = COMMANDS.get(args[0]);
+                boolean failed = false;
                 for (String origin : origins(command, args.length > 1 ? args[1] : null)) {
-                    System.out.println(origin + ": " + imports.run(command.source(), origin, read(origin)));
+                    try {
+                        System.out.println(origin + ": " + imports.run(command.source(), origin, read(origin)));
+                    } catch (IOException e) {
+                        // The other files do not depend on this one.
+                        System.err.println(origin + ": " + e.getMessage());
+                        failed = true;
+                    }
+                }
+                if (failed) {
+                    System.exit(1);
                 }
             }
         }

@@ -72,6 +72,8 @@ class ReferenceData {
                 "https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/html/usage_policy.en.html"),
         TREASURY_RATES("U.S. Department of the Treasury, interest rate statistics", "https://home.treasury.gov/",
                 "https://home.treasury.gov/subfooter/site-policies-and-notices"),
+        WORLD_BANK("World Bank, World Development Indicators", "https://databank.worldbank.org/source/world-development-indicators",
+                "https://www.worldbank.org/ext/en/legal/terms-conditions/datasets"),
         ISIN("ISIN", null, null),
         CUSIP("CUSIP", null, null),
         OWN("Own share data", null, null);
@@ -106,7 +108,8 @@ class ReferenceData {
                     Row.of("fldSourceName", provider.title), Row
                             .of("fldSourceKind", provider == Provider.OWN ? "own" : "public")
                             .with("fldURL", provider.url).with("fldTermsURL", provider.termsUrl)
-                            .with("fldTermsChecked", provider == Provider.OWN ? null : TERMS_CHECKED).with("fldActive", true)));
+                            .with("fldTermsChecked", provider == Provider.OWN ? null
+                                    : provider == Provider.WORLD_BANK ? LocalDate.of(2026, 12, 26) : TERMS_CHECKED).with("fldActive", true)));
             // Older versions did not store the address of the terms.
             database.update("fimalib_static.tblDataSources", Row.of("fldTermsURL", provider.termsUrl),
                     Row.of("pkDataSourceID", id(provider)).with("ifnull(fldTermsURL, '')", ""));
@@ -199,6 +202,11 @@ class ReferenceData {
         licence(Provider.TREASURY_RATES, "U.S. Treasury interest rate statistics, work of the US government", true,
                 "Source: U.S. Department of the Treasury",
                 "The website has no terms of use for the rates. Works of the US government have no copyright in the US.",
+                "display", "calculate", "export", "redistribute", "website");
+        licence(Provider.WORLD_BANK, "World Bank datasets, CC BY 4.0", true,
+                "The World Bank: World Development Indicators",
+                "The original source in tblIndicatorSources belongs to the credit line. Do not suggest that the World Bank "
+                        + "supports FiMaLib. Before adding an indicator, check its licence: some belong to others.",
                 "display", "calculate", "export", "redistribute", "website");
         // The user got the data from somewhere, FiMaLib does not know under which terms.
         licence(Provider.OWN, "Own share data, internal use", false, null,

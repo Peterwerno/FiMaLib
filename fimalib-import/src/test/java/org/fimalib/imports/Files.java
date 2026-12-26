@@ -22,6 +22,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -67,6 +68,18 @@ final class Files {
             zip.write(sheet.append("</sheetData></worksheet>").toString().getBytes(StandardCharsets.UTF_8));
             zip.putNextEntry(new ZipEntry("xl/sharedStrings.xml"));
             zip.write(strings.append("</sst>").toString().getBytes(StandardCharsets.UTF_8));
+        }
+        return file.toByteArray();
+    }
+
+    /** Creates a ZIP file with texts in UTF-8 by their names. */
+    static byte[] zip(Map<String, String> entries) throws IOException {
+        ByteArrayOutputStream file = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(file)) {
+            for (Map.Entry<String, String> entry : entries.entrySet()) {
+                zip.putNextEntry(new ZipEntry(entry.getKey()));
+                zip.write(entry.getValue().getBytes(StandardCharsets.UTF_8));
+            }
         }
         return file.toByteArray();
     }

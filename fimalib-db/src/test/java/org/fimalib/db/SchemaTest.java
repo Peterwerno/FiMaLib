@@ -109,6 +109,8 @@ class SchemaTest {
         run("sample-conventions.sql");
         run("schema-1.9.0.sql");
         run("roles-1.9.0.sql");
+        run("schema-1.10.0.sql");
+        run("roles-1.10.0.sql");
     }
 
     /** Older imports put the first payment from the Bundesbank into the leg of the Finanzagentur. */
@@ -146,7 +148,7 @@ class SchemaTest {
 
     @Test
     void versionIsRecordedForEachDatabase() throws SQLException {
-        assertEquals("data 1.2.0, raw 1.0.0, static 1.9.0, user 1.0.0", query("""
+        assertEquals("data 1.3.0, raw 1.0.0, static 1.10.0, user 1.0.0", query("""
                 SELECT group_concat(concat(pkSchemaName, ' ', fldMajorVersion, '.', fldMinorVersion, '.', fldRelease)
                     ORDER BY pkSchemaName SEPARATOR ', ')
                 FROM fimalib_static.tblVersions"""));
@@ -164,6 +166,7 @@ class SchemaTest {
         assertThrows(SQLException.class, () -> run("schema-1.7.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.8.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.9.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.10.0.sql"));
         assertEquals("4", query("SELECT count(*) FROM fimalib_static.tblVersions"));
     }
 
@@ -223,6 +226,21 @@ class SchemaTest {
         assertRejected(insert.formatted("bonus", "1", "NULL"));
         execute(insert.formatted("split", "4", "NULL"));
         execute(insert.formatted("defaulted", "NULL", "NULL"));
+    }
+
+    /** Two series of the same indicator, country and source would make every query ambiguous. */
+    @Test
+    void indicatorsHaveOneSeriesPerCountryAndSource() throws SQLException {
+        String insert = "INSERT INTO fimalib_data.tblSeries (fkInstrumentID, fldSeriesName, fkDataSourceID, fldMeasure, "
+                + "fkIndicatorID, fldFrequency, fldUnit) SELECT pkfkInstrumentID, 'GDP growth', 1, '%s', %s, 'yearly', "
+                + "'rate' FROM fimalib_static.tblCountries WHERE fldCountryCode3 = 'FRA'";
+        execute(insert.formatted("indicator", "3"));
+        assertRejected(insert.formatted("indicator", "3"));
+        assertRejected(insert.formatted("indicator", "999"));
+        assertRejected(insert.formatted("indicator", "NULL"));
+        assertRejected(insert.formatted("yield", "4"));
+        assertRejected("INSERT INTO fimalib_static.tblIndicators (fldIndicatorCode, fldIndicatorName, fldCategory, "
+                + "fldUnit, fldDefinition) VALUES ('X', 'Amount without currency', 'prices', 'amount', '')");
     }
 
     /** Trade numbers that differ in case only are different trades. */

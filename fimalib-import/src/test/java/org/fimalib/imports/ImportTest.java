@@ -69,7 +69,7 @@ class ImportTest {
                 + script("schema-1.3.0.sql") + script("schema-1.4.0.sql")
                 + script("schema-1.5.0.sql") + script("schema-1.6.0.sql")
                 + script("schema-1.7.0.sql") + script("schema-1.8.0.sql")
-                + script("schema-1.9.0.sql");
+                + script("schema-1.9.0.sql") + script("schema-1.10.0.sql");
         try (Statement statement = connection.createStatement()) {
             for (String sql : script.replaceAll("(?m)^--.*$", "").split(";\\s*(\\n|$)")) {
                 if (!sql.isBlank()) {
@@ -322,7 +322,7 @@ class ImportTest {
     void unclearSourcesAreNotAccessible() throws Exception {
         assertEquals("Bundesrepublik Deutschland - Finanzagentur GmbH, Deutsche Bundesbank, statistics, "
                 + "European Central Bank, ECB Data Portal, U.S. Department of the Treasury, interest rate statistics, "
-                + "U.S. Treasury Fiscal Data", text("""
+                + "U.S. Treasury Fiscal Data, World Bank, World Development Indicators", text("""
                 SELECT group_concat(s.fldSourceName ORDER BY s.fldSourceName SEPARATOR ', ')
                 FROM fimalib_static.tblDataSources s
                 JOIN fimalib_static.tblLicenceSources x ON x.pkfkDataSourceID = s.pkDataSourceID
@@ -347,7 +347,7 @@ class ImportTest {
         assertEquals(0L, database.number("SELECT count(*) FROM fimalib_static.tblBonds "
                 + "WHERE fkConventionID IS NULL OR fldSettlementDays IS NOT NULL"));
         new ReferenceData(database); // a second start creates nothing
-        assertEquals(9, count("fimalib_static.tblDataSources"));
+        assertEquals(10, count("fimalib_static.tblDataSources"));
         assertEquals(4, count("fimalib_static.tblCurves"));
         assertEquals(1, count("fimalib_user.tblUsers"));
     }
@@ -362,7 +362,7 @@ class ImportTest {
                 JOIN fimalib_static.tblLicences l ON l.pkLicenceID = x.pkfkLicenceID
                 WHERE s.fldSourceKind = 'public' AND (s.fldURL IS NULL OR s.fldTermsURL IS NULL
                     OR s.fldTermsChecked IS NULL OR l.fldAttribution IS NULL)""";
-        assertEquals(7, count("fimalib_static.tblLicenceSources"));
+        assertEquals(8, count("fimalib_static.tblLicenceSources"));
         assertEquals(0L, database.number(incomplete));
 
         database.rows("UPDATE fimalib_static.tblDataSources SET fldTermsURL = if(fldSourceName LIKE 'Euro%', 'own', NULL)");
@@ -497,6 +497,86 @@ class ImportTest {
                 SELECT concat_ws(' ', s.fldMeasure, s.fldQuotation, s.fldUnit, count(*)) FROM fimalib_data.tblSeries s
                 JOIN fimalib_data.tblSeriesValues v USING (pkSeriesID) JOIN fimalib_static.tblContracts k ON k.pkfkInstrumentID = s.fkInstrumentID"""));
         assertEquals(Map.of("failed", 1, "skipped", 1), shares("code,date,event,value\nFGBL,2026-12-21,split,2"));
+    }
+
+    @Test
+    @Order(17)
+    void worldBankIndicators() throws Exception {
+        String countries = """
+                "AFE","","","A note
+                with two lines","Africa Eastern and Southern",
+                "CHI","Europe & Central Asia","High income","","Channel Islands",
+                "DEU","Europe & Central Asia","High income","A ""quoted"" note","Germany",
+                "EMU","","","","Euro area",
+                "XKX","Europe & Central Asia","Upper middle income","","Kosovo",""";
+        String values = """
+                "Euro area","EMU","Inflation","FP.CPI.TOTL.ZG","","5.5","2.25",
+                "Germany","DEU","Inflation","FP.CPI.TOTL.ZG","6.87257438551102","5.94643728499043","2.25649810405055",
+                "Kosovo","XKX","Inflation","FP.CPI.TOTL.ZG","","","",
+                "Africa Eastern and Southern","AFE","Inflation","FP.CPI.TOTL.ZG","1","2","3",
+                "Channel Islands","CHI","Inflation","FP.CPI.TOTL.ZG","1","2","3",
+                "Not classified","INX","Inflation","FP.CPI.TOTL.ZG","","","",
+                "Atlantis","ATL","Inflation","FP.CPI.TOTL.ZG","1","2","3",""";
+        // 5 headings, 5 countries, 3 that are not a country, 1 without values
+        assertEquals(Map.of("converted", 3, "failed", 1, "skipped", 14),
+                indicators("FP.CPI.TOTL.ZG", countries, values));
+        String sql = """
+                SELECT group_concat(concat_ws(' ', year(v.pkValueDate), v.pkVersion, round(v.fldValue, 6), v.fldStatus)
+                    ORDER BY v.pkValueDate, v.pkVersion SEPARATOR ', ')
+                FROM fimalib_data.tblSeriesValues v JOIN fimalib_data.tblSeries s USING (pkSeriesID)
+                JOIN fimalib_static.tblIndicators i ON i.pkIndicatorID = s.fkIndicatorID
+                WHERE i.fldIndicatorCode = 'INFLATION' AND s.fldUnit = 'rate' AND s.fldSourceKey = ?""";
+        assertEquals("2022 1 0.068726 final, 2023 1 0.059464 final, 2024 1 0.022565 final",
+                text(sql, "FP.CPI.TOTL.ZG/DEU"));
+        assertEquals("2023 1 0.055000 final, 2024 1 0.022500 final", text(sql, "FP.CPI.TOTL.ZG/EMU"));
+        assertEquals("Inflation, consumer prices, Germany | Fund, and others", text("""
+                SELECT concat(s.fldSeriesName, ' | ', x.fldOriginalSource) FROM fimalib_data.tblSeries s
+                JOIN fimalib_static.tblCountries c ON c.pkfkInstrumentID = s.fkInstrumentID
+                JOIN fimalib_static.tblIndicatorSources x ON x.pkfkIndicatorID = s.fkIndicatorID
+                    AND x.pkfkDataSourceID = s.fkDataSourceID
+                WHERE c.fldCountryCode = 'DE'"""));
+
+        // The same values in another file, then a revision and a value that was removed
+        assertEquals(Map.of("failed", 1, "skipped", 14, "unchanged", 3),
+                indicators("FP.CPI.TOTL.ZG", countries, values + "\n"));
+        assertEquals(Map.of("converted", 1, "failed", 1, "skipped", 14, "unchanged", 2), indicators("FP.CPI.TOTL.ZG",
+                countries, values.replace("5.94643728499043", "6").replace("6.87257438551102", "")));
+        assertEquals("2022 1 0.068726 final, 2022 2 withdrawn, 2023 1 0.059464 final, 2023 2 0.060000 final, "
+                + "2024 1 0.022565 final", text(sql, "FP.CPI.TOTL.ZG/DEU"));
+
+        // Amounts have a currency and are not divided by 100
+        indicators("NY.GDP.MKTP.CD", countries, """
+                "Germany","DEU","GDP","NY.GDP.MKTP.CD","","","4685592577804.74",""");
+        assertEquals("amount USD 4685592577804.74", text("""
+                SELECT concat_ws(' ', s.fldUnit, c.fldISOCode, round(v.fldValue, 2)) FROM fimalib_data.tblSeries s
+                JOIN fimalib_data.tblSeriesValues v USING (pkSeriesID)
+                JOIN fimalib_static.tblCurrencies c ON c.pkfkInstrumentID = s.fkCurrencyID
+                WHERE s.fldSourceKey = 'NY.GDP.MKTP.CD/DEU'"""));
+        assertThrows(IOException.class, () -> indicators("FP.CPI.TOTL.ZG", countries, ""));
+    }
+
+    /** Every indicator that is imported is described in the schema and the other way round. */
+    @Test
+    @Order(18)
+    void everyIndicatorIsImported() throws Exception {
+        assertEquals(WorldBankIndicators.INDICATORS.values().stream().sorted().toList(),
+                database.rows("SELECT fldIndicatorCode FROM fimalib_static.tblIndicators ORDER BY fldIndicatorCode")
+                        .stream().map(row -> row.get("fldIndicatorCode")).toList());
+    }
+
+    private static Map<String, Integer> indicators(String code, String countries, String values) throws Exception {
+        return imports.run(new WorldBankIndicators(), code, Files.zip(Map.of("API_" + code + "_DS2_en_csv_v2_1.csv", """
+                \uFEFF"Data Source","World Development Indicators",
+
+                "Last Updated Date","2026-12-18",
+
+                "Country Name","Country Code","Indicator Name","Indicator Code","2022","2023","2024",
+                """ + values, "Metadata_Country_API_" + code + "_DS2_en_csv_v2_1.csv", """
+                \uFEFF"Country Code","Region","IncomeGroup","SpecialNotes","TableName",
+                """ + countries, "Metadata_Indicator_API_" + code + "_DS2_en_csv_v2_1.csv", """
+                \uFEFF"INDICATOR_CODE","INDICATOR_NAME","SOURCE_NOTE","SOURCE_ORGANIZATION",
+                "%s","Name","Definition","Fund, and others",
+                """.formatted(code))));
     }
 
     private static Map<String, Integer> shares(String file) throws Exception {
