@@ -79,7 +79,7 @@ class ImportTest {
                 }
             }
         }
-        imports = new Import(database, null);
+        imports = new Import(database, null, null);
     }
 
     private static String script(String name) throws IOException {
@@ -352,6 +352,22 @@ class ImportTest {
         assertEquals(11, count("fimalib_static.tblDataSources"));
         assertEquals(4, count("fimalib_static.tblCurves"));
         assertEquals(1, count("fimalib_user.tblUsers"));
+    }
+
+    /** Who provided a file decides who may approve it. */
+    @Test
+    @Order(20)
+    void personIsRecorded() throws Exception {
+        assertThrows(IllegalArgumentException.class, () -> new Import(database, null, 99L));
+        // The technical account is not a person
+        long technical = database.number("SELECT min(pkUserID) FROM fimalib_user.tblUsers");
+        assertThrows(IllegalArgumentException.class, () -> new Import(database, null, technical));
+
+        long person = database.insert("fimalib_user.tblUsers",
+                Row.of("fldUserKind", "person").with("fldCreated", Import.now()));
+        new Import(database, null, person).run(new Shares(), "own.csv",
+                "code,name,currency,kind\nMINE,Mine,EUR,share\n".getBytes(StandardCharsets.UTF_8));
+        assertEquals(person, database.number("SELECT fldUserID FROM fimalib_data.tblRuns ORDER BY pkRunID DESC LIMIT 1"));
     }
 
     /** Every accessible source needs what a user has to be told. Older installations are completed. */

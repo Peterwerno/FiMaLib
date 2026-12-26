@@ -13,6 +13,7 @@ Financial Mathematics Library – the open source financial maths library and ma
 | `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB, reading bonds and swaps with their market conventions |
 | `fimalib-portfolio` | [Portfolios](fimalib-portfolio/README.md) of users with access rights, contracts and bookings |
 | `fimalib-import` | [Import](fimalib-import/README.md) of German and US government bonds from official sources, and of own prices of shares and futures |
+| `fimalib-review` | [Review](fimalib-review/README.md) of imported values: finds conspicuous ones and approves the others as gold |
 | `fimalib-marketdata` | [Bonds, shares, prices and the valuation of portfolios](fimalib-marketdata/README.md) from the database as a building block of the script language, and a program that runs scripts |
 | `FiMaLibDB` | Old database layer (NetBeans project), not part of the Maven build, to be replaced |
 

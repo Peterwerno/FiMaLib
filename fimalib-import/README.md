@@ -36,6 +36,8 @@ The indicators need schema 1.10.0 and do not depend on the other imports either.
 
 All commands except `us-auctions` and `shares` accept a file or an address instead of the default. `bund-prices` also reads the monthly files of the Bundesbank ("Kurse und Renditen börsennotierter Bundeswertpapiere"), which contain all days of a month.
 
+For a file or address of your own, also set `FIMALIB_USER_ID` to your number in `tblUsers`. FiMaLib records who provided the values, because another person has to [approve](../fimalib-review/README.md) them.
+
 If `FIMALIB_ARCHIVE` is set to a directory, the original files are kept there.
 
 ## How it works
@@ -53,6 +55,8 @@ Find the records that need attention:
     SELECT x.fldMessage, r.fldContent FROM fimalib_raw.tblRawResults x
     JOIN fimalib_raw.tblRawRecords r ON r.pkRawRecordID = x.pkfkRawRecordID
     WHERE x.pkfkRunID = ? AND x.fldStatus = 'failed';
+
+Imported values are silver. [fimalib-review](../fimalib-review/README.md) shows conspicuous ones and approves the others as gold.
 
 ## Curves
 
