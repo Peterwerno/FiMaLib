@@ -1,0 +1,2 @@
+name,kind,convention,start,end,rate,spread,payfixed
+Payer 2033,swap,EUR_EURIBOR_6M,2024-03-15,2033-03-15,0.025,0.001,true

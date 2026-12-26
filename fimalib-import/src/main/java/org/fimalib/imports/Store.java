@@ -230,30 +230,19 @@ class Store {
         Long known = findBond(codeType, code);
         if (known != null) {
             Share share = findShare(codeType, code);
+            if (share.future()) {
+                throw new ConversionException(code + " is already stored as a future");
+            }
             if (share.index() != index) {
                 throw new ConversionException(code + " is already stored as " + (index ? "a share" : "an index"));
             }
             if (share.currency() != currencyId) {
                 throw new ConversionException("Currency " + currency + " contradicts the stored currency");
             }
-            Map<String, Object> stored = database.row(
-                    "SELECT fldDescription FROM fimalib_static.tblInstruments WHERE pkInstrumentID = ?", known);
-            if (name.equals(stored.get("fldDescription"))) {
-                return false;
-            }
-            database.update("fimalib_static.tblInstruments", Row.of("fldDescription", name),
-                    Row.of("pkInstrumentID", known));
-            return true;
+            return rename(known, name);
         }
-        // Own codes have a meaning in one installation only, so they get a UUID of their own.
-        long id = database.insert("fimalib_static.tblInstruments", Row
-                .of("fldUUID", codeType == ReferenceData.Provider.OWN ? Import.newId()
-                        : ReferenceData.uuid(codeType + "/" + code))
-                .with("fkInstrumentTypeID", index ? ReferenceData.TYPE_RATE : ReferenceData.TYPE_SHARE)
-                .with("fldDescription", name).with("fldOrigin", "local").with("fldStatus", "active"));
-        database.insert("fimalib_static.tblInstrumentCodes", Row.of("fkInstrumentID", id)
-                .with("fkInstrumentCodeTypeID", references.codeType(codeType)).with("fldCode", code)
-                .with("fkRawRecordID", rawRecord));
+        long id = createInstrument(codeType, code, name, index ? ReferenceData.TYPE_RATE : ReferenceData.TYPE_SHARE,
+                rawRecord);
         if (index) {
             database.insert("fimalib_static.tblReferenceRates", Row.of("pkfkInstrumentID", id)
                     .with("fldRateKind", "equityIndex").with("fkCurrencyID", currencyId).with("fldUnit", "index"));
@@ -265,16 +254,73 @@ class Store {
         return true;
     }
 
+    /**
+     * Creates a listed future. If it exists, only its name can change, because
+     * the value of all positions depends on the terms.
+     *
+     * @param multiplier the value of one price point of one contract
+     * @param expiry the last trading day
+     * @return true if something was written
+     */
+    boolean saveFuture(ReferenceData.Provider codeType, String code, String name, String currency,
+            BigDecimal multiplier, LocalDate expiry, UUID rawRecord) throws ConversionException, SQLException {
+        long currencyId = references.currency(currency);
+        Long known = findBond(codeType, code);
+        if (known != null) {
+            Map<String, Object> stored = database.row("SELECT fkCurrencyID, fldMultiplier, fldEndDate "
+                    + "FROM fimalib_static.tblContracts WHERE pkfkInstrumentID = ? AND fldContractKind = 'future'", known);
+            if (stored == null) {
+                throw new ConversionException(code + " is already stored, but not as a future");
+            }
+            if (((Number)stored.get("fkCurrencyID")).longValue() != currencyId
+                    || !same(multiplier, (BigDecimal)stored.get("fldMultiplier"))
+                    || !expiry.equals(((Date)stored.get("fldEndDate")).toLocalDate())) {
+                throw new ConversionException("Currency, multiplier or expiry contradict the stored terms of " + code);
+            }
+            return rename(known, name);
+        }
+        long id = createInstrument(codeType, code, name, ReferenceData.TYPE_FUTURE, rawRecord);
+        database.insert("fimalib_static.tblContracts", Row.of("pkfkInstrumentID", id).with("fldContractKind", "future")
+                .with("fkCurrencyID", currencyId).with("fldEndDate", expiry).with("fldMultiplier", multiplier)
+                .with("fkRawRecordID", rawRecord));
+        return true;
+    }
+
+    private boolean rename(long instrument, String name) throws SQLException {
+        Map<String, Object> stored = database.row(
+                "SELECT fldDescription FROM fimalib_static.tblInstruments WHERE pkInstrumentID = ?", instrument);
+        if (name.equals(stored.get("fldDescription"))) {
+            return false;
+        }
+        database.update("fimalib_static.tblInstruments", Row.of("fldDescription", name),
+                Row.of("pkInstrumentID", instrument));
+        return true;
+    }
+
+    private long createInstrument(ReferenceData.Provider codeType, String code, String name, int type, UUID rawRecord)
+            throws SQLException {
+        // Own codes have a meaning in one installation only, so they get a UUID of their own.
+        long id = database.insert("fimalib_static.tblInstruments", Row
+                .of("fldUUID", codeType == ReferenceData.Provider.OWN ? Import.newId()
+                        : ReferenceData.uuid(codeType + "/" + code))
+                .with("fkInstrumentTypeID", type)
+                .with("fldDescription", name).with("fldOrigin", "local").with("fldStatus", "active"));
+        database.insert("fimalib_static.tblInstrumentCodes", Row.of("fkInstrumentID", id)
+                .with("fkInstrumentCodeTypeID", references.codeType(codeType)).with("fldCode", code)
+                .with("fkRawRecordID", rawRecord));
+        return id;
+    }
+
     /** Returns the number of a currency by its ISO code. */
     long currency(String code) throws ConversionException, SQLException {
         return references.currency(code);
     }
 
-    /** A share or an equity index with the numbers of the instrument and its currency. */
-    record Share(long id, long currency, boolean index) {
+    /** A share, an equity index or a future with the numbers of the instrument and its currency. */
+    record Share(long id, long currency, boolean index, boolean future) {
     }
 
-    /** Returns a share or an equity index by its code. */
+    /** Returns a share, an equity index or a future by its code. */
     Share findShare(ReferenceData.Provider codeType, String code) throws ConversionException, SQLException {
         Share share = shares.get(code);
         if (share == null) {
@@ -282,15 +328,16 @@ class Store {
             if (id == null) {
                 throw new ConversionException("Unknown code " + code + ", import the list of shares first");
             }
-            Map<String, Object> row = database.row("SELECT fkCurrencyID, 0 AS fldIndex FROM fimalib_static.tblShares "
+            Map<String, Object> row = database.row("SELECT fkCurrencyID, 0 AS fldKind FROM fimalib_static.tblShares "
                     + "WHERE pkfkInstrumentID = ? AND pkfkDataSourceID = ? UNION ALL SELECT fkCurrencyID, 1 "
-                    + "FROM fimalib_static.tblReferenceRates WHERE pkfkInstrumentID = ? AND fldRateKind = 'equityIndex'",
-                    id, sourceId, id);
+                    + "FROM fimalib_static.tblReferenceRates WHERE pkfkInstrumentID = ? AND fldRateKind = 'equityIndex' "
+                    + "UNION ALL SELECT fkCurrencyID, 2 FROM fimalib_static.tblContracts "
+                    + "WHERE pkfkInstrumentID = ? AND fldContractKind = 'future'", id, sourceId, id, id);
             if (row == null) {
-                throw new ConversionException(code + " is neither a share nor an index");
+                throw new ConversionException(code + " is neither a share nor an index nor a future");
             }
-            share = new Share(id, ((Number)row.get("fkCurrencyID")).longValue(),
-                    ((Number)row.get("fldIndex")).intValue() == 1);
+            int kind = ((Number)row.get("fldKind")).intValue();
+            share = new Share(id, ((Number)row.get("fkCurrencyID")).longValue(), kind == 1, kind == 2);
             shares.put(code, share);
         }
         return share;
@@ -314,7 +361,7 @@ class Store {
         }
         if (id == null) {
             id = database.insert("fimalib_data.tblSeries", Row.of("fkInstrumentID", share.id())
-                    .with("fldSeriesName", share.index() ? "Index level" : "Share price")
+                    .with("fldSeriesName", share.index() ? "Index level" : share.future() ? "Price of the future" : "Share price")
                     .with("fkDataSourceID", sourceId).with("fldPriceType", "reference")
                     .with("fldQuotation", share.index() ? null : "perUnit").with("fldMeasure", measure)
                     .with("fldFrequency", "daily").with("fldUnit", share.index() ? "index" : "perUnit")

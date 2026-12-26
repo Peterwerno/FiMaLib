@@ -102,6 +102,8 @@ class SchemaTest {
         run("roles-1.5.0.sql");
         run("schema-1.6.0.sql");
         run("roles-1.6.0.sql");
+        run("schema-1.7.0.sql");
+        run("roles-1.7.0.sql");
         run("sample-conventions.sql");
     }
 
@@ -140,7 +142,7 @@ class SchemaTest {
 
     @Test
     void versionIsRecordedForEachDatabase() throws SQLException {
-        assertEquals("data 1.0.0, raw 1.0.0, static 1.6.0, user 1.0.0", query("""
+        assertEquals("data 1.1.0, raw 1.0.0, static 1.7.0, user 1.0.0", query("""
                 SELECT group_concat(concat(pkSchemaName, ' ', fldMajorVersion, '.', fldMinorVersion, '.', fldRelease)
                     ORDER BY pkSchemaName SEPARATOR ', ')
                 FROM fimalib_static.tblVersions"""));
@@ -155,6 +157,7 @@ class SchemaTest {
         assertThrows(SQLException.class, () -> run("schema-1.4.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.5.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.6.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.7.0.sql"));
         assertEquals("4", query("SELECT count(*) FROM fimalib_static.tblVersions"));
     }
 
@@ -230,12 +233,13 @@ class SchemaTest {
 
     @Test
     void applicationCannotChangeMarketData() throws SQLException {
-        assertEquals("12 tables: Select,Insert", query("""
+        assertEquals("13 tables: Select,Insert", query("""
                 SELECT concat(count(*), ' tables: ', group_concat(DISTINCT Table_priv))
                 FROM mysql.tables_priv
                 WHERE User = 'fimalib_app' AND (Db = 'fimalib_raw' OR Table_name IN ('tblPriceObservations',
                     'tblObservationFlags', 'tblSeriesValues', 'tblCurveSnapshots', 'tblCurvePoints',
-                    'tblCurveParameters', 'tblRunInputs', 'tblQualityReviews', 'tblAccessLog'))"""));
+                    'tblCurveParameters', 'tblRunInputs', 'tblQualityReviews', 'tblAccessLog',
+                    'tblPortfolioTransactions'))"""));
         assertEquals("0", query("""
                 SELECT count(*) FROM mysql.tables_priv
                 WHERE User = 'fimalib_app' AND (Table_priv LIKE '%Drop%' OR Table_priv LIKE '%Alter%')"""));

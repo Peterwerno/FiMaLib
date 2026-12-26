@@ -46,6 +46,9 @@ import org.fimalib.instrument.BondFuture;
 import org.fimalib.instrument.ConversionFactorMethod;
 import org.fimalib.instrument.DeliverableBond;
 import org.fimalib.instrument.FixedRateBond;
+import org.fimalib.portfolio.BookingFile;
+import org.fimalib.portfolio.Grant;
+import org.fimalib.portfolio.PortfolioStore;
 import org.fimalib.script.BuildingBlock;
 import org.fimalib.script.Frame;
 import org.fimalib.script.Script;
@@ -83,7 +86,7 @@ public class MarketDataTest {
                 "The test server already has a FiMaLib database");
         installed = true;
         for (String name : List.of("db/schema-1.0.0", "db/schema-1.1.0", "db/schema-1.2.0", "db/schema-1.3.0",
-                "db/schema-1.4.0", "db/schema-1.5.0", "marketdata/sample", "db/schema-1.6.0")) {
+                "db/schema-1.4.0", "db/schema-1.5.0", "marketdata/sample", "db/schema-1.6.0", "db/schema-1.7.0")) {
             try (InputStream in = MarketDataTest.class.getResourceAsStream("/org/fimalib/" + name + ".sql")) {
                 String script = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("(?m)^--.*$", "");
                 for (String sql : script.split(";\\s*(\\n|$)")) {
@@ -697,6 +700,292 @@ public class MarketDataTest {
         assertFails("overnight rate are not supported", () -> swaps("<floaterPrice convention='`EUR_ESTR_OIS`' start='d' maturity='date(`2030-01-01`)' "
                 + "settlement='date(`2026-12-28`)'" + BOTH_CURVES + "into='x'/>"));
         assertFails("has no rule for 2019-01-02", () -> run(1, "2019-01-02", null, SWAP_CURVES));
+    }
+
+    // ---- Portfolios ----
+
+    private static final String EUROPE = "source='`Public`' closing='`COB_EU`' ";
+    private static final String CURVES = "discountCurve='estr' conventions='[`EUR_EURIBOR_6M`]' forwardCurves='[euribor]' ";
+
+    /** Creates a portfolio of user 1 with the bookings of a CSV file. */
+    private static long portfolio(String name, String selection, String... files) throws SQLException {
+        PortfolioStore store = new PortfolioStore(connection, 1);
+        long id = store.create(name, "real", "EUR", selection);
+        for (String file : files) BookingFile.load(store, id, file.getBytes(StandardCharsets.UTF_8));
+
+        return id;
+    }
+
+    private static void book(String name, String line) throws SQLException {
+        PortfolioStore store = new PortfolioStore(connection, 1);
+        BookingFile.load(store, store.find(name).id(), (BOOKINGS + line).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static final String BOOKINGS = "date,settlement,kind,instrument,quantity,price,accrued,amount,reference\n";
+
+    /** Values a portfolio, with all lists as results. */
+    private static Map<String, Object> value(long user, String tradeDate, String name, String attributes) {
+        StringBuilder commands = new StringBuilder(SWAP_CURVES + "<variable name='p' type='int' value='0'/><variable name='total' type='double' value='0'/>");
+        StringBuilder targets = new StringBuilder();
+        StringBuilder results = new StringBuilder("<out name='total' value='total'/>");
+        for (String list : List.of("instruments:int", "names:string", "kinds:string", "quantities:double", "prices:double", "priceDates:date",
+                "accrued:double", "due:double", "values:double", "currencies:string", "baseValues:double", "messages:string")) {
+            String[] parts = list.split(":");
+            commands.append("<variable name='").append(parts[0]).append("' type='").append(parts[1]).append("[]' value='[]'/>");
+            targets.append(' ').append(parts[0]).append("='").append(parts[0]).append("'");
+            results.append("<out name='").append(parts[0]).append("' value='").append(parts[0]).append("'/>");
+        }
+        return run(user, tradeDate, null, commands + "<portfolio name='`" + name + "`' into='p'/><portfolioValue of='p' into='total' "
+                + attributes + targets + "/>" + results);
+    }
+
+    private static double first(Map<String, Object> values, String list) {
+        return (double) ((List<?>) values.get(list)).get(0);
+    }
+
+    @Test
+    public void testPortfolioWithBond() throws SQLException {
+        portfolio("Bond", null, BOOKINGS + """
+                2026-12-01,,deposit,EUR,,,,100000,1
+                2026-12-01,2026-12-03,buy,B10,100000,95,2000,,2
+                2026-12-22,2026-12-24,sell,B10,50000,96.5,1070,,3
+                """);
+        // A trade on the 21st is settled on the 23rd, 311 days after the coupon
+        double accrued = 2500 * 311 / 365.0;
+        Map<String, Object> values = value(1, "2026-12-21", "Bond", EUROPE);
+        assertEquals(List.of("Bond 2035", "Cash"), values.get("names"));
+        assertEquals(List.of("bond", "cash"), values.get("kinds"));
+        assertEquals(List.of(10L, 0L), values.get("instruments"));
+        assertEquals(List.of(100000.0, 3000.0), values.get("quantities"));
+        assertEquals(List.of(95.5, 1.0), values.get("prices"));
+        assertEquals(accrued, first(values, "accrued"), 1e-9);
+        assertEquals(95500 + accrued, first(values, "values"), 1e-9);
+        assertEquals(98500 + accrued, (double) values.get("total"), 1e-9);
+        assertEquals(List.of(), values.get("messages"));
+
+        assertEquals(List.of(50000.0, 52320.0), value(1, "2026-12-22", "Bond", EUROPE).get("quantities"));
+        assertFails("The portfolio cannot be valued. Bond 2035: ", () -> value(1, "2026-12-23", "Bond", EUROPE));
+        assertEquals(List.of(LocalDate.of(2026, 12, 22), LocalDate.of(2026, 12, 24)),
+                value(1, "2026-12-24", "Bond", EUROPE + "maxAge='2'").get("priceDates"));
+        assertFails("the choice must be unique", () -> value(1, "2026-12-21", "Bond", ""));
+        assertEquals(List.of("Public"), sources(1, "<variable name='x' type='double' value='0'/><variable name='p' type='int' value='0'/>"
+                + "<portfolio name='`Bond`' into='p'/><portfolioValue of='p' " + EUROPE + " into='x'/>").stream().map(SourceReference::name).toList());
+    }
+
+    /** The selection of the portfolio applies unless the script chooses other prices. */
+    @Test
+    public void testSelectionOfPortfolio() throws SQLException {
+        portfolio("Selected", "House", BOOKINGS + "2026-12-01,2026-12-03,buy,B10,1000,95,20,,1\n");
+        assertEquals(95.2, first(value(1, "2026-12-21", "Selected", ""), "prices"));
+        assertEquals(95.5, first(value(1, "2026-12-21", "Selected", EUROPE), "prices"));
+    }
+
+    @Test
+    public void testCouponThatIsNotBooked() throws SQLException {
+        portfolio("Coupon", null, BOOKINGS + """
+                2025-12-01,2025-12-03,buy,B10,1000,95,20,,1
+                2026-06-01,2026-06-03,sell,B10,1000,95,7.40,,2
+                """);
+        // -970 + 957.40
+        Map<String, Object> values = value(1, "2026-12-21", "Coupon", EUROPE);
+        assertEquals(12.4, (double) values.get("total"), 1e-9);
+        assertEquals(25, first(values, "due"), 1e-9);
+        assertTrue(values.get("messages").toString().contains("Bond 2035: the coupon of 2026-02-1"), values.get("messages").toString());
+
+        // The money is received one day later
+        book("Coupon", "2026-02-17,,coupon,B10,,,,25,3");
+        values = value(1, "2026-12-21", "Coupon", EUROPE);
+        assertEquals(12.4, (double) values.get("total"), 1e-9);
+        assertEquals(List.of("Cash"), values.get("names"));
+        assertEquals(List.of(), values.get("messages"));
+    }
+
+    /** Between the trade and the settlement date, the coupon is neither in the price nor in the cash balance. */
+    @Test
+    public void testCouponBeforeSettlement() throws SQLException {
+        portfolio("Settlement", null, BOOKINGS + "2026-01-05,2026-01-07,buy,B10,1000,95,20,,1\n");
+        execute("INSERT INTO fimalib_data.tblSeriesValues (pkSeriesID,pkValueDate,pkVersion,fldValue,fldRecorded,fldStatus,fkRunID) VALUES "
+                + "(1,'2026-02-11',1,95,'2026-02-11 18:00','final',1),(1,'2026-02-13',1,95,'2026-02-13 18:00','final',1)");
+        try {
+            // Settlement on 13 February, two days before the coupon
+            double before = (double) value(1, "2026-02-11", "Settlement", EUROPE).get("total");
+            assertEquals(-970 + 950 + 25 * 363 / 365.0, before, 1e-9);
+            // Settlement on 17 February, two days after it
+            Map<String, Object> values = value(1, "2026-02-13", "Settlement", EUROPE);
+            assertEquals(25, first(values, "due"), 1e-9);
+            assertEquals(-970 + 950 + 25 + 25 * 2 / 365.0, (double) values.get("total"), 1e-9);
+            // It could not have been booked yet
+            assertEquals(List.of(), values.get("messages"));
+        }
+        finally {
+            execute("DELETE FROM fimalib_data.tblSeriesValues WHERE pkSeriesID = 1 AND pkValueDate < '2026-12-01'");
+        }
+    }
+
+    @Test
+    public void testPortfolioWithShare() throws SQLException {
+        portfolio("Share", null, BOOKINGS + "2026-01-05,2026-01-07,buy,SHARE,10,400,,,1\n");
+        // Split 1:4 on the 8th, dividend of 2 on the 12th
+        Map<String, Object> values = value(1, "2026-01-07", "Share", "");
+        assertEquals(4040, first(values, "values"), 1e-9);
+        assertEquals(List.of(), values.get("messages"));
+        values = value(1, "2026-01-12", "Share", "");
+        assertEquals(40, first(values, "quantities"), 1e-9);
+        assertEquals(80, first(values, "due"), 1e-9);
+        assertEquals(400, (double) values.get("total"), 1e-9);
+        assertEquals(2, ((List<?>) values.get("messages")).size());
+
+        book("Share", "2026-01-08,,split,SHARE,30,,,,2\n2026-01-12,2026-01-14,dividend,SHARE,,,,80,3\n");
+        values = value(1, "2026-01-12", "Share", "");
+        assertEquals(400, (double) values.get("total"), 1e-9);
+        assertEquals(List.of(40.0, -3920.0), values.get("quantities"));
+        assertEquals(List.of(), values.get("messages"));
+    }
+
+    @Test
+    public void testPortfolioWithFuture() throws SQLException {
+        execute("INSERT INTO fimalib_static.tblInstruments (pkInstrumentID,fkInstrumentTypeID,fldDescription,fldOrigin,fldStatus) VALUES "
+                + "(900,25,'Bund future','local','active')");
+        execute("INSERT INTO fimalib_static.tblInstrumentCodes (fkInstrumentID,fkInstrumentCodeTypeID,fldCode) VALUES (900,1,'FGBL')");
+        execute("INSERT INTO fimalib_static.tblContracts (pkfkInstrumentID,fldContractKind,fkCurrencyID,fldEndDate,fldMultiplier) VALUES "
+                + "(900,'future',2,'2026-12-22',1000)");
+        execute("INSERT INTO fimalib_data.tblSeries (pkSeriesID,fkInstrumentID,fldSeriesName,fkDataSourceID,fldPriceType,fldQuotation,fldMeasure,"
+                + "fldFrequency,fldUnit,fkCurrencyID) VALUES (900,900,'Future',1,'reference','perUnit','close','daily','perUnit',2)");
+        execute("INSERT INTO fimalib_data.tblSeriesValues (pkSeriesID,pkValueDate,pkVersion,fldValue,fldRecorded,fldStatus,fkRunID) VALUES "
+                + "(900,'2026-12-21',1,131,'2026-12-21 18:00','final',1)");
+
+        portfolio("Future", null, BOOKINGS + "2026-12-01,,buy,FGBL,3,130,,,1\n2026-12-02,,sell,FGBL,1,130.4,,,2\n");
+        // 2 x 1000 + 400
+        Map<String, Object> values = value(1, "2026-12-21", "Future", "");
+        assertEquals(2400, (double) values.get("total"), 1e-9);
+        assertEquals(List.of(2.0, 0.0), values.get("quantities"));
+        // Booked margins only move the profit to the cash account
+        book("Future", "2026-12-02,,margin,FGBL,,,,900,3");
+        values = value(1, "2026-12-21", "Future", "");
+        assertEquals(1500, first(values, "values"), 1e-9);
+        assertEquals(2400, (double) values.get("total"), 1e-9);
+
+        assertFails("The future expired on 2026-12-22", () -> value(1, "2026-12-23", "Future", ""));
+        book("Future", "2026-12-22,,sell,FGBL,2,131.5,,,4\n");
+        values = value(1, "2026-12-23", "Future", "");
+        assertEquals(List.of(0.0, 900.0), values.get("quantities"));
+        assertEquals(3400, (double) values.get("total"), 1e-9);
+        book("Future", "2026-12-23,,margin,FGBL,,,,2500,5");
+        assertEquals(List.of("Cash"), value(1, "2026-12-23", "Future", "").get("names"));
+    }
+
+    /** The values of testSwapValuesLikeQuantLib. */
+    @Test
+    public void testPortfolioWithSwaps() throws SQLException {
+        portfolio("Swaps", null, """
+                name,kind,convention,start,end,rate,spread,payfixed
+                Payer,swap,EUR_EURIBOR_6M,2024-03-15,2033-03-15,0.025,0.001,true
+                Forward,fra,EUR_EURIBOR_6M,2027-09-28,,0.02,,true
+                Note,floater,EUR_EURIBOR_6M,2024-03-15,2033-03-15,,0.001,
+                """, BOOKINGS + """
+                2026-10-01,,buy,Payer,10000000,,,,1
+                2026-10-01,,buy,Forward,10000000,,,,2
+                2026-10-01,2026-10-05,buy,Note,1000,99,1,,3
+                """);
+        String fixing = "fixingRates='[`Euribor 6M`]' fixingDates='[date(`2026-09-11`)]' fixings='[0.0207]' floaterSpread='0.004'";
+        Map<String, Object> values = value(1, "2026-12-23", "Swaps", CURVES + fixing);
+        assertEquals(List.of("Payer", "Forward", "Note", "Cash"), values.get("names"));
+        assertEquals(List.of(), values.get("messages"));
+        List<?> found = (List<?>) values.get("values");
+        assertEquals(-13638.693178681191, (double) found.get(0), 0.01);
+        assertEquals(11300.395367688445, (double) found.get(1), 0.01);
+        assertEquals(989.1939241447969 + 6.268888888888888, (double) found.get(2), 1e-7);
+        assertEquals(98.91939241447969, (double) ((List<?>) values.get("prices")).get(2), 1e-8);
+
+        ScriptException ex = assertThrows(ScriptException.class, () -> value(1, "2026-12-23", "Swaps", ""));
+        assertTrue(ex.getMessage().contains("Payer: A discountCurve is needed; Forward: A discountCurve is needed; Note: "), ex.getMessage());
+        assertFails("needs a forward curve", () -> value(1, "2026-12-23", "Swaps", "discountCurve='estr'"));
+        assertFails("No fixing of Euribor 6M for 2026-09-11", () -> value(1, "2026-12-23", "Swaps", CURVES));
+    }
+
+    @Test
+    public void testSwapPaymentsThatAreNotBooked() throws SQLException {
+        portfolio("Payments", null, """
+                name,kind,convention,start,end,rate,spread,payfixed
+                Payer,swap,EUR_EURIBOR_6M,2024-03-15,2033-03-15,0.025,0.001,true
+                Started,fra,EUR_EURIBOR_6M,2026-12-15,,0.02,,false
+                """, BOOKINGS + "2026-06-01,,buy,Payer,10000000,,,,1\n2026-06-01,,buy,Started,10000000,,,,2\n");
+        String fixings = "fixingRates='[`Euribor 6M`, `Euribor 6M`, `Euribor 6M`]' "
+                + "fixingDates='[date(`2026-03-12`), date(`2026-09-11`), date(`2026-12-11`)]' fixings='[0.02, 0.0207, 0.0213]'";
+        Map<String, Object> values = value(1, "2026-12-23", "Payments", CURVES + fixings);
+        List<?> due = (List<?>) values.get("due");
+        // Floating interest from 16 March to 15 September
+        assertEquals(1e7 * 0.021 * 183 / 360, (double) due.get(0), 1e-6);
+        assertEquals(1e7 * 0.021 * 183 / 360 - 13638.693178681191, first(values, "values"), 0.01);
+        double fraction = 182 / 360.0;
+        assertEquals(-1e7 * 0.0013 * fraction / (1 + 0.0213 * fraction), (double) due.get(1), 1e-6);
+        assertEquals(2, ((List<?>) values.get("messages")).size());
+
+        // Without the old fixing the value is incomplete, and says so
+        values = value(1, "2026-12-23", "Payments", CURVES + "fixingRates='[`Euribor 6M`, `Euribor 6M`]' "
+                + "fixingDates='[date(`2026-09-11`), date(`2026-12-11`)]' fixings='[0.0207, 0.0213]'");
+        assertEquals(-13638.693178681191, first(values, "values"), 0.01);
+        assertTrue(values.get("messages").toString().contains("the payment of 2026-09-15 is not booked and NOT included"), values.get("messages").toString());
+
+        book("Payments", "2026-09-15,,interest,Payer,,,,106750,3\n2026-12-15,,interest,Started,,,,-6500,4\n");
+        values = value(1, "2026-12-23", "Payments", CURVES + fixings);
+        assertEquals(List.of("Payer", "Cash"), values.get("names"));
+        assertEquals(List.of(), values.get("messages"));
+    }
+
+    @Test
+    public void testPortfolioInTwoCurrencies() throws SQLException {
+        portfolio("Currencies", null, BOOKINGS + "2026-12-01,,deposit,EUR,,,,100,1\n2026-12-01,,deposit,USD,,,,100,2\n");
+        Map<String, Object> values = value(1, "2026-12-21", "Currencies", "exchangeCurrencies='[`USD`]' exchangeRates='[0.8]'");
+        assertEquals(List.of("EUR", "USD"), values.get("currencies"));
+        assertEquals(List.of(100.0, 80.0), values.get("baseValues"));
+        assertEquals(180, (double) values.get("total"), 1e-9);
+        assertFails("No exchange rate from USD to EUR", () -> value(1, "2026-12-21", "Currencies", ""));
+        assertFails("greater than 0", () -> value(1, "2026-12-21", "Currencies", "exchangeCurrencies='[`USD`]' exchangeRates='[0]'"));
+        assertFails("needs no exchange rate", () -> value(1, "2026-12-21", "Currencies", "exchangeCurrencies='[`EUR`]' exchangeRates='[1]'"));
+    }
+
+    @Test
+    public void testPortfolioExample() throws IOException, SQLException {
+        Path files = Path.of("../fimalib-portfolio/examples");
+        portfolio("Example", null, Files.readString(files.resolve("contracts.csv")), Files.readString(files.resolve("bookings.csv")));
+        Map<String, Object> values = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                .compile(Files.readAllBytes(Path.of("examples/portfolio-value.xml")))
+                .run(Map.of("portfolioName", "Example")).values();
+        assertEquals(500000 - 13638.693178681191, (double) values.get("total"), 0.01);
+        assertEquals(List.of("Payer 2033", "Cash"), values.get("name"));
+        assertEquals(List.of(), values.get("messages"));
+    }
+
+    /** User 2 has no licence for the prices of the vendor. */
+    @Test
+    public void testAccessToPortfolio() throws SQLException {
+        long id = portfolio("Private", null, "name,kind,convention,start,end,rate,payfixed\nSecret,swap,EUR_EURIBOR_6M,2024-03-15,2033-03-15,0.025,true\n",
+                BOOKINGS + "2026-12-01,2026-12-03,buy,B10,1000,95,20,,1\n");
+        String positions = "<variable name='p' type='int' value='0'/><variable name='c' type='string' value='``'/><variable name='n' type='string[]' value='[]'/>"
+                + "<variable name='q' type='double[]' value='[]'/><portfolio name='`Private`' into='p' currency='c'/>"
+                + "<positions of='%s' names='n' quantities='q'/><out name='n' value='n'/><out name='q' value='q'/><out name='c' value='c'/>";
+        assertFails("No portfolio Private", () -> run(2, "2026-12-21", null, positions.formatted("p")));
+        String byNumber = "<variable name='x' type='double' value='0'/><%s of='" + id + "' %s/>";
+        assertFails("No portfolio " + id, () -> run(2, "2026-12-21", null, byNumber.formatted("positions", "")));
+        assertFails("No portfolio " + id, () -> run(2, "2026-12-21", null, byNumber.formatted("portfolioValue", "into='x'")));
+        // Portfolios and contracts cannot be found as instruments, not even by the owner
+        for (String name : List.of("Private", "Portfolio", "Secret", "Swap")) {
+            assertFails("No instrument", () -> run(1, "2026-12-21", null, "<variable name='i' type='int' value='0'/><instrument name='`" + name + "`' into='i'/>"));
+        }
+
+        new PortfolioStore(connection, 1).grant(id, new Grant(false, 2, false));
+        Map<String, Object> values = run(2, "2026-12-21", null, positions.formatted("p"));
+        assertEquals(List.of("Bond 2035"), values.get("n"));
+        assertEquals(List.of(1000.0), values.get("q"));
+        assertEquals("EUR", values.get("c"));
+        assertEquals(95.2, first(value(1, "2026-12-21", "Private", "source='`Vendor`'"), "prices"));
+        assertFails("Bond 2035: ", () -> value(2, "2026-12-21", "Private", "source='`Vendor`'"));
+        assertEquals(95.5, first(value(2, "2026-12-21", "Private", EUROPE), "prices"));
+
+        assertFails("No portfolio Private", () -> run(3, "2026-12-21", null, positions.formatted("p")));
+        // Nothing was recorded at that time
+        assertEquals(List.of(), run(1, "2026-12-21", "2020-01-01T00:00:00Z", positions.formatted("p")).get("n"));
     }
 
     // ---- Futures ----

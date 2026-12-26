@@ -1,0 +1,3 @@
+date,settlement,kind,instrument,quantity,price,accrued,fees,amount,currency,reference,comment
+2026-12-01,,deposit,,,,,,500000,EUR,2026-001,Start
+2026-12-01,,deposit,Payer 2033,10000000,,,,,,2026-002,Swap that was concluded before

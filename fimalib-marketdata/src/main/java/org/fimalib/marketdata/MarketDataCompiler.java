@@ -74,6 +74,7 @@ final class MarketDataCompiler {
         ShareCommands shares = new ShareCommands(this);
         SwapCommands swaps = new SwapCommands(this);
         FutureCommands futures = new FutureCommands(this);
+        PortfolioCommands portfolios = new PortfolioCommands(this);
         Statement[] body = compiler.withStatements(Map.ofEntries(
                 entry("instrument", this::instrument),
                 entry("bonds", this::bonds),
@@ -99,7 +100,10 @@ final class MarketDataCompiler {
                 entry("floaterPrice", (child, c) -> swaps.floater(child, c, false)),
                 entry("floaterSpread", (child, c) -> swaps.floater(child, c, true)),
                 entry("conversionFactor", futures::conversionFactor),
-                entry("cheapestToDeliver", futures::cheapestToDeliver)),
+                entry("cheapestToDeliver", futures::cheapestToDeliver),
+                entry("portfolio", portfolios::portfolio),
+                entry("positions", portfolios::positions),
+                entry("portfolioValue", portfolios::portfolioValue)),
                 () -> compiler.compileAll(element.getChildren()));
 
         return new Statement(element, tradeDate) {
@@ -215,7 +219,7 @@ final class MarketDataCompiler {
         });
     }
 
-    private Function<Frame, SeriesFilter> filter(ScriptElement element, ScriptCompiler compiler) {
+    Function<Frame, SeriesFilter> filter(ScriptElement element, ScriptCompiler compiler) {
         Expression source = compiler.formula(element, "source", Type.STRING);
         Expression priceType = compiler.formula(element, "priceType", Type.STRING);
         Expression closing = compiler.formula(element, "closing", Type.STRING);

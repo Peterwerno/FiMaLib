@@ -28,15 +28,15 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Own data of shares and equity indices as CSV files. The heading decides what a
- * file contains: a list of shares (code, name, currency, kind), prices (code,
- * date, close) or events (code, date, event, value, currency). The columns can
- * have any order. See README.md.
+ * Own data of shares, equity indices and futures as CSV files. The heading
+ * decides what a file contains: a list (code, name, currency, kind, multiplier,
+ * expiry), prices (code, date, close) or events (code, date, event, value,
+ * currency). The columns can have any order. See README.md.
  */
 class Shares implements Source {
 
     private enum Content {
-        LIST("code", "name", "currency", "kind"),
+        LIST("code", "name", "currency", "kind", "multiplier", "expiry"),
         PRICES("code", "date", "close"),
         EVENTS("code", "date", "event", "value", "currency");
 
@@ -46,10 +46,11 @@ class Shares implements Source {
             this.columns = List.of(columns);
         }
 
-        /** The kind of a share and the currency of an event can be missing. */
+        /** The kind of a share, the terms of futures and the currency of an event can be missing. */
         boolean matches(List<String> heading) {
             return columns.containsAll(heading) && new HashSet<>(heading).size() == heading.size()
-                    && columns.stream().allMatch(name -> heading.contains(name) || name.equals("kind")
+                    && columns.stream().allMatch(name -> heading.contains(name)
+                            || Set.of("kind", "multiplier", "expiry").contains(name)
                             || this == EVENTS && name.equals("currency"));
         }
     }
@@ -129,8 +130,24 @@ class Shares implements Source {
                     throw new ConversionException("The name must have 1 to 256 characters");
                 }
                 String kind = cell(cells, "kind").toLowerCase(Locale.ROOT);
-                if (!Set.of("", "share", "index").contains(kind)) {
-                    throw new ConversionException("Kind must be share or index, but is " + kind);
+                if (!Set.of("", "share", "index", "future").contains(kind)) {
+                    throw new ConversionException("Kind must be share, index or future, but is " + kind);
+                }
+                String multiplier = cell(cells, "multiplier");
+                String expiry = cell(cells, "expiry");
+                if (kind.equals("future")) {
+                    if (multiplier.isEmpty() || expiry.isEmpty()) {
+                        throw new ConversionException("A future needs a multiplier and an expiry");
+                    }
+                    BigDecimal value = number(multiplier);
+                    if (value.signum() <= 0) {
+                        throw new ConversionException("The multiplier must be greater than 0");
+                    }
+                    checkRepetition(code);
+                    return store.saveFuture(codeType, code, name, cell(cells, "currency"), value, date(expiry), record.id());
+                }
+                if (!multiplier.isEmpty() || !expiry.isEmpty()) {
+                    throw new ConversionException("Only futures have a multiplier and an expiry");
                 }
                 checkRepetition(code);
                 return store.saveShare(codeType, code, name, cell(cells, "currency"), kind.equals("index"), record.id());
@@ -141,7 +158,7 @@ class Shares implements Source {
                 LocalDate date = date(cell(cells, "date"));
                 String text = cell(cells, "close");
                 BigDecimal price = text.isEmpty() ? null : number(text);
-                if (price != null && price.signum() <= 0) {
+                if (price != null && price.signum() <= 0 && !share.future()) {
                     throw new ConversionException("The price must be greater than 0");
                 }
                 checkRepetition(share.id(), date);
@@ -150,8 +167,8 @@ class Shares implements Source {
 
             private boolean saveEvent(List<String> cells, Store.Share share, RawRecord record)
                     throws ConversionException, SQLException {
-                if (share.index()) {
-                    throw new ConversionException("An index has no dividends and splits");
+                if (share.index() || share.future()) {
+                    throw new ConversionException("Only shares have dividends and splits");
                 }
                 String type = cell(cells, "event").toLowerCase(Locale.ROOT);
                 LocalDate date = date(cell(cells, "date"));
@@ -207,7 +224,7 @@ class Shares implements Source {
             @Override
             public void finish() throws ConversionException {
                 if (content == null) {
-                    throw new ConversionException("The heading is unknown. It must be code, name, currency, kind or "
+                    throw new ConversionException("The heading is unknown. It must be code, name, currency, kind, multiplier, expiry or "
                             + "code, date, close or code, date, event, value, currency");
                 }
             }

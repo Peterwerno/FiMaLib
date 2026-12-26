@@ -414,3 +414,61 @@
       <xs:attribute name="fairPrice" type="name"/>
     </xs:complexType>
   </xs:element>
+
+  <xs:element name="portfolio" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="name" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="currency" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="positions" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="instruments" type="name"/>
+      <xs:attribute name="names" type="name"/>
+      <xs:attribute name="kinds" type="name"/>
+      <xs:attribute name="quantities" type="name"/>
+      <xs:attribute name="currencies" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="portfolioValue" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="priceType" type="formula"/>
+      <xs:attribute name="closing" type="formula"/>
+      <xs:attribute name="quality" type="formula"/>
+      <xs:attribute name="selection" type="formula"/>
+      <xs:attribute name="maxAge" type="formula"/>
+      <xs:attribute name="eventSource" type="formula"/>
+      <xs:attribute name="exchangeCurrencies" type="formula"/>
+      <xs:attribute name="exchangeRates" type="formula"/>
+      <xs:attribute name="discountCurve" type="formula"/>
+      <xs:attribute name="curveSource" type="formula"/>
+      <xs:attribute name="curveQuality" type="formula"/>
+      <xs:attribute name="curveMaxAge" type="formula"/>
+      <xs:attribute name="conventions" type="formula"/>
+      <xs:attribute name="forwardCurves" type="formula"/>
+      <xs:attribute name="floaterSpread" type="formula"/>
+      <xs:attribute name="fixingRates" type="formula"/>
+      <xs:attribute name="fixingDates" type="formula"/>
+      <xs:attribute name="fixings" type="formula"/>
+      <xs:attribute name="fixingSource" type="formula"/>
+      <xs:attribute name="instruments" type="name"/>
+      <xs:attribute name="names" type="name"/>
+      <xs:attribute name="kinds" type="name"/>
+      <xs:attribute name="quantities" type="name"/>
+      <xs:attribute name="prices" type="name"/>
+      <xs:attribute name="priceDates" type="name"/>
+      <xs:attribute name="accrued" type="name"/>
+      <xs:attribute name="due" type="name"/>
+      <xs:attribute name="values" type="name"/>
+      <xs:attribute name="currencies" type="name"/>
+      <xs:attribute name="baseValues" type="name"/>
+      <xs:attribute name="messages" type="name"/>
+    </xs:complexType>
+  </xs:element>

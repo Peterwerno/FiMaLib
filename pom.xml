@@ -27,6 +27,7 @@
         <module>fimalib-simulation</module>
         <module>fimalib-db</module>
         <module>fimalib-import</module>
+        <module>fimalib-portfolio</module>
         <module>fimalib-marketdata</module>
     </modules>
 

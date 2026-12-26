@@ -13,7 +13,7 @@ Imports German and US government bonds and yield curves from official sources in
 | `bund-curve [date]` | Bundesbank | Zero curve of German government securities, daily since 1997-08-07 |
 | `ecb-curves [date]` | ECB | Zero curves of euro area governments, AAA and all ratings, daily since 2004-09-06 |
 | `us-curve [date]` | US Treasury | Par curve, daily since 1990. Always whole years |
-| `shares <file>` | Own file | List, prices, or dividends and splits of [shares and indices](#own-share-data) |
+| `shares <file>` | Own file | List, prices, or dividends and splits of [shares, indices and futures](#own-share-data) |
 
 ## Usage
 
@@ -75,7 +75,12 @@ Find the records that need attention:
 - **Prices must be the traded ones.** Many websites offer prices that are already adjusted. If they are adjusted for splits, do not import these splits, and divide earlier dividends by the ratio. Do not use prices that are adjusted for dividends too together with dividends, otherwise they count twice.
 - **Missing splits are not noticed.** Without its event, a 4:1 split looks like a loss of 75%.
 - **Codes** are an ISIN or any code of your own. An ISIN is recognised by its form and its check digit is tested.
-- **`kind`** is `share` or `index` and can be left out for shares. An index has no events.
+- **`kind`** is `share`, `index` or `future` and can be left out for shares. Only shares have events.
+- **Futures** need two more columns: `multiplier` is the value of one price point of one contract (1000 for the Euro-Bund future), `expiry` the last trading day. Every delivery month needs its own code. These terms cannot be changed later.
+
+      code,name,currency,kind,multiplier,expiry
+      FGBL-2027-03,Euro-Bund future March 2027,EUR,future,1000,2027-03-08
+
 - **`date`** of an event is the ex date. The `value` of a dividend is the gross amount for one share after a split on the same day. Add up several dividends of one day. The `value` of a split is the number of new shares for each old one: 4 for 4:1, 0.1 for a reverse split of ten into one. The currency of a dividend can be left out if it is that of the share.
 - **Currencies** are ISO codes. Prices in pence have to be converted to pounds first.
 - **German files** with semicolons need a decimal comma. Dates are `2026-05-11` or `11.05.2026`. In a file with semicolons, `1.234` is rejected, because it is not clear what it means.

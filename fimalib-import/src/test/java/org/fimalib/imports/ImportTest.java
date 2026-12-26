@@ -67,7 +67,8 @@ class ImportTest {
         installed = true;
         String script = script("schema-1.0.0.sql") + script("schema-1.1.0.sql") + script("schema-1.2.0.sql")
                 + script("schema-1.3.0.sql") + script("schema-1.4.0.sql")
-                + script("schema-1.5.0.sql") + script("schema-1.6.0.sql");
+                + script("schema-1.5.0.sql") + script("schema-1.6.0.sql")
+                + script("schema-1.7.0.sql");
         try (Statement statement = connection.createStatement()) {
             for (String sql : script.replaceAll("(?m)^--.*$", "").split(";\\s*(\\n|$)")) {
                 if (!sql.isBlank()) {
@@ -468,6 +469,33 @@ class ImportTest {
                 JOIN fimalib_static.tblLicenceSources x ON x.pkfkDataSourceID = d.pkDataSourceID
                 JOIN fimalib_static.tblLicences l ON l.pkLicenceID = x.pkfkLicenceID
                 WHERE d.fldSourceName = 'Own share data'"""));
+    }
+
+    @Test
+    @Order(16)
+    void ownFutures() throws Exception {
+        assertEquals(Map.of("converted", 1, "failed", 5, "skipped", 1), shares("""
+                code;name;currency;kind;multiplier;expiry
+                FGBL;Bund future;EUR;future;1.000,00;08.03.2027
+                FGBM;No multiplier;EUR;future;;08.03.2027
+                FGBS;No expiry;EUR;future;1000;
+                FGBX;Zero;EUR;future;0;08.03.2027
+                ACME;Not a future;USD;future;1;08.03.2027
+                NEW;Share with terms;EUR;share;1;"""));
+        assertEquals("Bund future 25 EUR 1000.00 2027-03-08", text("""
+                SELECT concat_ws(' ', i.fldDescription, i.fkInstrumentTypeID, c.fldISOCode, round(k.fldMultiplier, 2), k.fldEndDate)
+                FROM fimalib_static.tblContracts k JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = k.pkfkInstrumentID
+                JOIN fimalib_static.tblCurrencies c ON c.pkfkInstrumentID = k.fkCurrencyID
+                WHERE k.fkPortfolioID IS NULL AND k.fkRawRecordID IS NOT NULL"""));
+        // The name can change, the terms cannot
+        assertEquals(Map.of("converted", 1, "skipped", 1), shares("code,name,currency,kind,multiplier,expiry\nFGBL,Euro-Bund future,EUR,future,1000,2027-03-08"));
+        assertEquals(Map.of("failed", 2, "skipped", 1), shares("code,name,currency,kind,multiplier,expiry\n"
+                + "FGBL,Euro-Bund future,EUR,future,100,2027-03-08\nFGBL,Euro-Bund future,EUR,share,,"));
+        assertEquals(Map.of("converted", 2, "skipped", 1), shares("code,date,close\nFGBL,2026-12-21,130.52\nFGBL,2026-12-22,-1"));
+        assertEquals("close perUnit perUnit 2", text("""
+                SELECT concat_ws(' ', s.fldMeasure, s.fldQuotation, s.fldUnit, count(*)) FROM fimalib_data.tblSeries s
+                JOIN fimalib_data.tblSeriesValues v USING (pkSeriesID) JOIN fimalib_static.tblContracts k ON k.pkfkInstrumentID = s.fkInstrumentID"""));
+        assertEquals(Map.of("failed", 1, "skipped", 1), shares("code,date,event,value\nFGBL,2026-12-21,split,2"));
     }
 
     private static Map<String, Integer> shares(String file) throws Exception {

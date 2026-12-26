@@ -48,6 +48,7 @@ class ReferenceData {
     static final int TYPE_CURVE = 13;
     static final int TYPE_BOND = 21;
     static final int TYPE_SHARE = 24;
+    static final int TYPE_FUTURE = 25;
 
     /** Names of the curves. */
     static final String CURVE_BUND = "German government zero curve, Bundesbank";

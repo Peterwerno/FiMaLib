@@ -45,6 +45,8 @@ import org.fimalib.instrument.BondException;
 import org.fimalib.instrument.SwapConvention;
 import org.fimalib.instrument.equity.CorporateAction;
 import org.fimalib.instrument.equity.PriceHistory;
+import org.fimalib.portfolio.PortfolioException;
+import org.fimalib.portfolio.PortfolioStore;
 import org.fimalib.script.ScriptException;
 import org.fimalib.script.ScriptRun;
 import org.fimalib.script.SourceReference;
@@ -121,6 +123,10 @@ final class MarketData implements AutoCloseable {
     private record CurveKey(CurveFilter filter, Context context) {
     }
 
+    interface PortfolioReader<T> {
+        T read(PortfolioStore portfolios) throws SQLException;
+    }
+
     private interface RowReader<T> {
         T read(ResultSet row) throws SQLException;
     }
@@ -131,6 +137,7 @@ final class MarketData implements AutoCloseable {
     private final Connection connection;
     private final BondReader reader;
     private final SwapConventionReader swapReader;
+    private final PortfolioStore portfolios;
     /** The sources this user may use */
     private final Map<Long, SourceReference> licensed;
     private final Map<Long, List<Source>> bondSources = cache();
@@ -154,6 +161,7 @@ final class MarketData implements AutoCloseable {
             }
             this.reader = new BondReader(opened);
             this.swapReader = new SwapConventionReader(opened, this.reader);
+            this.portfolios = new PortfolioStore(opened, userId);
             this.licensed = this.readLicensedSources();
         }
         catch (SQLException | RuntimeException ex) {
@@ -264,7 +272,11 @@ final class MarketData implements AutoCloseable {
 
     long findName(String name) {
         return this.single("name " + name, this.select(
-                "SELECT pkInstrumentID FROM fimalib_static.tblInstruments WHERE fldDescription = ? LIMIT 2",
+                """
+                SELECT i.pkInstrumentID FROM fimalib_static.tblInstruments i
+                JOIN fimalib_static.tblInstrumentTypes t ON t.pkInstrumentTypeID = i.fkInstrumentTypeID
+                WHERE i.fldDescription = ? AND t.fldFamily <> 'portfolio' AND NOT EXISTS (SELECT 1 FROM fimalib_static.tblContracts c
+                    WHERE c.pkfkInstrumentID = i.pkInstrumentID AND c.fkPortfolioID IS NOT NULL) LIMIT 2""",
                 row -> row.getLong(1), name));
     }
 
@@ -572,7 +584,7 @@ final class MarketData implements AutoCloseable {
      * Reads the splits and dividends after the first and up to the last day.
      * They must come from one source, otherwise they would count twice.
      */
-    private List<CorporateAction> readActions(long instrument, String sourceName, boolean dividends, Long currency,
+    List<CorporateAction> readActions(long instrument, String sourceName, boolean dividends, Long currency,
             LocalDate first, LocalDate last) {
         record Event(LocalDate exDate, boolean dividend, double value, Long currency) {
         }
@@ -752,6 +764,25 @@ final class MarketData implements AutoCloseable {
         }
 
         return accessible.get(0).id;
+    }
+
+    // ---- Portfolios ----
+
+    /** Reads portfolios with the access of the user, in the same transaction. */
+    <T> T readPortfolio(PortfolioReader<T> reader) {
+        try {
+            return reader.read(this.portfolios);
+        }
+        catch (PortfolioException ex) {
+            throw new ScriptException(ex.getMessage(), 0, ex);
+        }
+        catch (SQLException ex) {
+            throw failure(ex);
+        }
+    }
+
+    LocalDateTime getKnownAt() {
+        return this.context.knownAt;
     }
 
     // ---- Helpers ----
