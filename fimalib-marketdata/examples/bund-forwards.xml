@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Calculates forward rates from the zero curve of German government securities: the
+  rate for a term of one year (input termYears) that starts in 0 to 14 years. All
+  rates are zero rates in percent with annual compounding.
+  Fails if the curve is missing on the trade date, for example on a holiday.
+-->
+<script xmlns="https://fimalib.org/ns/script/2" name="German forward rates">
+  <variable name="tradeDate" type="date" value="date('2026-12-23')" input="true"/>
+  <variable name="curveName" type="string" value="'German government zero curve, Bundesbank'" input="true"/>
+  <variable name="termYears" type="double" value="1" input="true"/>
+  <variable name="lastStart" type="int" value="14" input="true"/>
+
+  <variable name="curve" type="int" value="0"/>
+  <variable name="zero" type="double" value="0"/>
+  <variable name="forward" type="double" value="0"/>
+  <variable name="starts" type="int[]" value="[]"/>
+  <variable name="zeroRates" type="double[]" value="[]"/>
+  <variable name="forwardRates" type="double[]" value="[]"/>
+
+  <marketdata tradeDate="tradeDate">
+    <instrument name="curveName" into="curve"/>
+    <for variable="years" start="0" end="lastStart">
+      <!-- The zero rate from today until the end of the forward period -->
+      <zeroRate of="curve" term="years + termYears" compounding="'annual'" into="zero"/>
+      <forwardRate of="curve" start="years" term="termYears" compounding="'annual'" into="forward"/>
+
+      <append name="starts" value="years"/>
+      <append name="zeroRates" value="round(zero * 1e5) / 1e3"/>
+      <append name="forwardRates" value="round(forward * 1e5) / 1e3"/>
+    </for>
+  </marketdata>
+
+  <out name="tradeDate" value="tradeDate"/>
+  <out name="rates" value="'zero rates in percent, annual compounding'"/>
+  <out name="termYears" value="termYears"/>
+  <out name="startInYears" value="starts"/>
+  <out name="zeroUntilEnd" value="zeroRates"/>
+  <out name="forward" value="forwardRates"/>
+</script>

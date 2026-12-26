@@ -25,7 +25,7 @@ With a curve instead of a yield:
 
 ## Running a script
 
-[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). See [fimalib-import](../fimalib-import/README.md).
+[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). See [fimalib-import](../fimalib-import/README.md).
 
     mvn package
     export FIMALIB_DB_URL=jdbc:mariadb://localhost/ FIMALIB_DB_USER=fimalib FIMALIB_DB_PASSWORD=... FIMALIB_USER_ID=...
@@ -66,6 +66,7 @@ Attributes in *italics* name variables that receive a result. They have to exist
 | `<bondSpread of price curve source>` *into settlement accrued* | Calculates the spread over the zero rates of a curve (z-spread) of a clean price |
 | `<curve of>` *name currency kind compounding date* | Reads what a curve consists of, `kind` is `zero` or `par` |
 | `<zeroRate of term compounding>` *into date* | Reads the zero rate for a term in years, or derives it from par rates. `compounding` converts it to `'annual'`, `'semiannual'` or `'continuous'`, otherwise it is that of the curve |
+| `<forwardRate of start term compounding>` *into date* | Calculates the zero rate for a term in years that begins `start` years after the trade date, e.g. the rate for one year in five years with `start="5" term="1"`. `compounding` as in `zeroRate` |
 | `<parRate of term>` *into date* | Reads the par rate for a term in years |
 | `<discountFactor of to>` *into date* | Calculates the discount factor from the trade date to another date |
 | `<adjustedQuotes of from to ...>` *dates values* | Reads the prices of a [share](#shares) without the jumps caused by splits and dividends |
@@ -96,7 +97,7 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 
 ### Curves
 
-- Par rates are never used for discounting. With a par curve such as that of the US Treasury, `zeroRate`, `discountFactor`, `bondPrice` and `bondSpread` use the zero rates derived from it (see below). `parRate` returns the published par rate and fails with a zero curve.
+- Par rates are never used for discounting. With a par curve such as that of the US Treasury, `zeroRate`, `forwardRate`, `discountFactor`, `bondPrice` and `bondSpread` use the zero rates derived from it (see below). `parRate` returns the published par rate and fails with a zero curve.
 - Curves with the parameters of Svensson have a rate for every term, but see the [range](../fimalib-import/README.md#curves) of the source. Between points the rates are interpolated linearly. Outside of the points the script fails, unless the definition of the curve says `flat`.
 - `source`, `quality` and `maxAge` have the same meaning as for prices. In `bondPrice` and `bondSpread` they are called `curveSource`, `curveQuality` and `curveMaxAge`, because `source` is the source of the bond.
 - If an older curve is used because of `maxAge`, its rates count from the trade date.
@@ -164,11 +165,12 @@ The result of a script names every source it got data from, each one once: `Scri
 
 ## Known gaps
 
-- Curves with cubic splines, forward rates and histories of curves are not supported yet.
+- Curves with cubic splines and histories of curves are not supported yet.
+- Swaps, forward rate agreements and floating rate notes can be valued in Java, but not in scripts yet, and there is no source for swap rates.
 - Shares cannot be chosen by venue or with a `selection`, and `quality` covers their prices only, not dividends and splits. The risk free rate cannot follow a curve over time.
 - Single trades (`tblPriceObservations`) and results of auctions cannot be read yet.
 - Reading licensed data is not recorded in `tblAccessLog`, and runs are not recorded in `tblRuns`.
-- Floating rate, inflation linked and callable bonds have prices, but no terms and yields.
+- Floating rate, inflation linked and callable bonds in the database have prices, but no terms and yields.
 
 ## Tests
 

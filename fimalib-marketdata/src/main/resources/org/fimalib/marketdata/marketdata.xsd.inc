@@ -149,6 +149,20 @@
     </xs:complexType>
   </xs:element>
 
+  <xs:element name="forwardRate" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="start" type="formula" use="required"/>
+      <xs:attribute name="term" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="compounding" type="formula"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="quality" type="formula"/>
+      <xs:attribute name="maxAge" type="formula"/>
+      <xs:attribute name="date" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
   <xs:element name="parRate" substitutionGroup="statement">
     <xs:complexType>
       <xs:attribute name="of" type="formula" use="required"/>

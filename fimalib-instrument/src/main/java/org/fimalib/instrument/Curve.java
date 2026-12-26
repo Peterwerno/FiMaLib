@@ -44,6 +44,10 @@ public class Curve extends Instrument {
         interpolator.initialize(tradeDate, pillars);
     }
     
+    public LocalDate getTradeDate() {
+        return tradeDate;
+    }
+
     public Rate interpolateRate(LocalDate forwardDate) throws CurveInterpolationException, DaycountException {
         return interpolator.interpolate(forwardDate);
     }

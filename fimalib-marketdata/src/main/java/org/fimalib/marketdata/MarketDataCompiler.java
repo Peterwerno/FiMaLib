@@ -83,6 +83,7 @@ final class MarketDataCompiler {
                 entry("bondSpread", this::bondSpread),
                 entry("curve", this::curve),
                 entry("zeroRate", this::zeroRate),
+                entry("forwardRate", this::forwardRate),
                 entry("parRate", this::parRate),
                 entry("discountFactor", this::discountFactor),
                 entry("adjustedQuotes", shares::adjustedQuotes),
@@ -297,6 +298,14 @@ final class MarketDataCompiler {
         Expression compounding = compiler.formula(element, "compounding", Type.STRING);
         return this.curveValue(element, compiler, (frame, data, curve) ->
                 curve.zeroRate(data.getTradeDate(), term.number(frame), string(compounding, frame)));
+    }
+
+    private Statement forwardRate(ScriptElement element, ScriptCompiler compiler) {
+        Expression start = compiler.formula(element, "start", Type.DOUBLE);
+        Expression term = compiler.formula(element, "term", Type.DOUBLE);
+        Expression compounding = compiler.formula(element, "compounding", Type.STRING);
+        return this.curveValue(element, compiler, (frame, data, curve) ->
+                curve.forwardRate(data.getTradeDate(), start.number(frame), term.number(frame), string(compounding, frame)));
     }
 
     private Statement parRate(ScriptElement element, ScriptCompiler compiler) {

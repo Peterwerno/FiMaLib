@@ -248,6 +248,29 @@ public class FixedRateBond extends Bond {
     }
 
     /**
+     * Returns the first payment date after a date before maturity, also if the
+     * coupon is zero.
+     */
+    LocalDate getNextPaymentDate(LocalDate date) {
+        for(int i=1; i<this.schedule.size(); i++) {
+            if(isPaid(i) && getPeriodEnd(i).isAfter(date)) return getPeriodEnd(i);
+        }
+        return this.maturity;
+    }
+
+    /**
+     * Returns the last payment date on or before a date, or the interest start if
+     * there was no payment.
+     */
+    LocalDate getLastPaymentDate(LocalDate date) {
+        LocalDate last = this.interestStart;
+        for(int i=1; i<this.schedule.size(); i++) {
+            if(isPaid(i) && !getPeriodEnd(i).isAfter(date)) last = getPeriodEnd(i);
+        }
+        return last;
+    }
+
+    /**
      * Returns the interest of the earlier periods that has not been paid when a
      * period starts. This is only the case within a long first or last coupon.
      */

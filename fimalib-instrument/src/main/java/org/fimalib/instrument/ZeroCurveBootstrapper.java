@@ -20,7 +20,6 @@ package org.fimalib.instrument;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import org.fimalib.calc.cal.daycount.DaycountConvention;
 import org.fimalib.calc.cal.daycount.DaycountException;
@@ -50,19 +49,16 @@ import org.fimalib.instrument.curve.CurveInterpolator;
  * - Coupon dates are not moved on weekends and holidays. Settlement is on the
  *   trade date.
  * - The fixed side of a swap is only equivalent to a par bond if the floating
- *   side is projected and discounted with the same curve. Separate curves for
- *   discounting (e.g. OIS) are not supported.
+ *   side is projected and discounted with the same curve. SwapCurveBootstrapper
+ *   supports separate curves for discounting (e.g. OIS).
  * 
  * @author Peter Werno
  */
 public class ZeroCurveBootstrapper {
     private static final double PAR = 100.0;
-    private static final double PRICE_ACCURACY = 1e-10;
-    private static final int MAX_SWEEPS = 100;
-    private static final int MAX_ITERATIONS = 50;
 
     private final LocalDate tradeDate;
-    private final CurveInterpolator interpolator;
+    private final CurveFitter fitter;
     private final DaycountConvention timeConvention;
     private final Compounding compounding;
     private final List<ParBond> bonds = new ArrayList<>();
@@ -79,9 +75,9 @@ public class ZeroCurveBootstrapper {
      */
     public ZeroCurveBootstrapper(LocalDate tradeDate, CurveInterpolator interpolator, DaycountConvention timeConvention, Compounding compounding) {
         this.tradeDate = tradeDate;
-        this.interpolator = interpolator;
         this.timeConvention = timeConvention;
         this.compounding = compounding;
+        this.fitter = new CurveFitter(tradeDate, interpolator, timeConvention, compounding);
     }
 
     /**
@@ -133,67 +129,14 @@ public class ZeroCurveBootstrapper {
      * @throws DaycountException if the days cannot be calculated
      */
     public ZeroCurve build() throws CurveInterpolationException, DaycountException {
-        if(this.bonds.isEmpty()) throw new CurveInterpolationException("No par rates available");
-
-        this.bonds.sort(Comparator.comparing(bond -> bond.maturity));
-        double[] zeroRates = new double[this.bonds.size()];
-        for(int i=0; i<zeroRates.length; i++) zeroRates[i] = this.bonds.get(i).estimateZeroRate();
-
-        // With linear interpolation, a rate only affects bonds with the same or a
-        // longer maturity, so that the first sweep gives the result. With splines,
-        // it affects all bonds and the sweeps are repeated until all prices fit.
-        for(int sweep=0; sweep<MAX_SWEEPS; sweep++) {
-            for(int i=0; i<zeroRates.length; i++) this.solve(zeroRates, i);
-
-            ZeroCurve curve = this.createCurve(zeroRates);
-            double error = 0.0;
-            for(ParBond bond : this.bonds) error = Math.max(error, Math.abs(bond.getPrice(curve) - PAR));
-            if(error <= PRICE_ACCURACY) return curve;
-        }
-
-        throw new CurveInterpolationException("No zero curve found for the par rates");
-    }
-
-    private ZeroCurve createCurve(double[] zeroRates) throws CurveInterpolationException, DaycountException {
-        ArrayList<TermRate> pillars = new ArrayList<>();
-        for(int i=0; i<zeroRates.length; i++) pillars.add(new TermRate(zeroRates[i], this.tradeDate, this.bonds.get(i).maturity));
-
-        return new ZeroCurve(pillars, this.tradeDate, this.interpolator, this.timeConvention, this.compounding);
-    }
-
-    /**
-     * Changes one zero rate so that the bond with this maturity is worth 100,
-     * using the secant method.
-     */
-    private void solve(double[] zeroRates, int index) throws CurveInterpolationException, DaycountException {
-        ParBond bond = this.bonds.get(index);
-        double lastRate = zeroRates[index];
-        double lastError = bond.getPrice(this.createCurve(zeroRates)) - PAR;
-        if(Math.abs(lastError) <= PRICE_ACCURACY / 10.0) return;
-
-        zeroRates[index] = lastRate + 1e-4;
-
-        for(int i=0; i<MAX_ITERATIONS; i++) {
-            double error = bond.getPrice(this.createCurve(zeroRates)) - PAR;
-            if(Math.abs(error) <= PRICE_ACCURACY / 10.0) return;
-
-            double rate = zeroRates[index];
-            double nextRate = rate - error * (rate - lastRate) / (error - lastError);
-            if(!Double.isFinite(nextRate)) break;
-
-            lastRate = rate;
-            lastError = error;
-            zeroRates[index] = nextRate;
-        }
-
-        throw new CurveInterpolationException("No zero rate for the par rate " + bond.rate + " until " + bond.maturity);
+        return this.fitter.fit(this.bonds);
     }
 
     /**
      * A bond that accrues interest from the trade date, with the par rate as its
      * coupon.
      */
-    private class ParBond {
+    private class ParBond implements CurveFitter.Quote {
         private final LocalDate maturity;
         private final double rate;
         private final int frequency;
@@ -216,15 +159,27 @@ public class ZeroCurveBootstrapper {
             }
         }
 
-        double estimateZeroRate() throws DaycountException {
+        @Override
+        public LocalDate getDate() {
+            return this.maturity;
+        }
+
+        @Override
+        public double estimateZeroRate() throws DaycountException {
             double time = timeConvention.getFraction(tradeDate, this.maturity);
             return compounding.getRate(Math.pow(1.0 + this.rate / this.frequency, -time * this.frequency), time);
         }
 
-        double getPrice(ZeroCurve curve) throws CurveInterpolationException, DaycountException {
+        @Override
+        public double getError(ZeroCurve curve) throws CurveInterpolationException, DaycountException {
             double price = 0.0;
             for(CashFlow cashFlow : this.cashFlows) price += cashFlow.getCashFlow() * curve.getDiscountFactor(cashFlow.getCashFlowDate());
-            return price;
+            return price - PAR;
+        }
+
+        @Override
+        public String toString() {
+            return "par rate " + this.rate + " until " + this.maturity;
         }
     }
 }
