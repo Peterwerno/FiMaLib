@@ -74,6 +74,7 @@ class ReferenceData {
                 "https://home.treasury.gov/subfooter/site-policies-and-notices"),
         WORLD_BANK("World Bank, World Development Indicators", "https://databank.worldbank.org/source/world-development-indicators",
                 "https://www.worldbank.org/ext/en/legal/terms-conditions/datasets"),
+        EUROSTAT("Eurostat", "https://ec.europa.eu/eurostat", "https://ec.europa.eu/eurostat/help/copyright-notice"),
         ISIN("ISIN", null, null),
         CUSIP("CUSIP", null, null),
         OWN("Own share data", null, null);
@@ -109,7 +110,8 @@ class ReferenceData {
                             .of("fldSourceKind", provider == Provider.OWN ? "own" : "public")
                             .with("fldURL", provider.url).with("fldTermsURL", provider.termsUrl)
                             .with("fldTermsChecked", provider == Provider.OWN ? null
-                                    : provider == Provider.WORLD_BANK ? LocalDate.of(2026, 12, 26) : TERMS_CHECKED).with("fldActive", true)));
+                                    : provider == Provider.WORLD_BANK || provider == Provider.EUROSTAT
+                                            ? LocalDate.of(2026, 12, 26) : TERMS_CHECKED).with("fldActive", true)));
             // Older versions did not store the address of the terms.
             database.update("fimalib_static.tblDataSources", Row.of("fldTermsURL", provider.termsUrl),
                     Row.of("pkDataSourceID", id(provider)).with("ifnull(fldTermsURL, '')", ""));
@@ -207,6 +209,10 @@ class ReferenceData {
                 "The World Bank: World Development Indicators",
                 "The original source in tblIndicatorSources belongs to the credit line. Do not suggest that the World Bank "
                         + "supports FiMaLib. Before adding an indicator, check its licence: some belong to others.",
+                "display", "calculate", "export", "redistribute", "website");
+        licence(Provider.EUROSTAT, "Eurostat, reuse with acknowledgement of the source", true, "Source: Eurostat",
+                "Commercial use is permitted for the EU, EFTA and the candidate countries only. State changes of the data. "
+                        + "Eurostat is not responsible for them.",
                 "display", "calculate", "export", "redistribute", "website");
         // The user got the data from somewhere, FiMaLib does not know under which terms.
         licence(Provider.OWN, "Own share data, internal use", false, null,

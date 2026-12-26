@@ -31,6 +31,7 @@ import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -69,7 +70,8 @@ class ImportTest {
                 + script("schema-1.3.0.sql") + script("schema-1.4.0.sql")
                 + script("schema-1.5.0.sql") + script("schema-1.6.0.sql")
                 + script("schema-1.7.0.sql") + script("schema-1.8.0.sql")
-                + script("schema-1.9.0.sql") + script("schema-1.10.0.sql");
+                + script("schema-1.9.0.sql") + script("schema-1.10.0.sql")
+                + script("schema-1.11.0.sql");
         try (Statement statement = connection.createStatement()) {
             for (String sql : script.replaceAll("(?m)^--.*$", "").split(";\\s*(\\n|$)")) {
                 if (!sql.isBlank()) {
@@ -321,7 +323,7 @@ class ImportTest {
     @Order(10)
     void unclearSourcesAreNotAccessible() throws Exception {
         assertEquals("Bundesrepublik Deutschland - Finanzagentur GmbH, Deutsche Bundesbank, statistics, "
-                + "European Central Bank, ECB Data Portal, U.S. Department of the Treasury, interest rate statistics, "
+                + "European Central Bank, ECB Data Portal, Eurostat, U.S. Department of the Treasury, interest rate statistics, "
                 + "U.S. Treasury Fiscal Data, World Bank, World Development Indicators", text("""
                 SELECT group_concat(s.fldSourceName ORDER BY s.fldSourceName SEPARATOR ', ')
                 FROM fimalib_static.tblDataSources s
@@ -347,7 +349,7 @@ class ImportTest {
         assertEquals(0L, database.number("SELECT count(*) FROM fimalib_static.tblBonds "
                 + "WHERE fkConventionID IS NULL OR fldSettlementDays IS NOT NULL"));
         new ReferenceData(database); // a second start creates nothing
-        assertEquals(10, count("fimalib_static.tblDataSources"));
+        assertEquals(11, count("fimalib_static.tblDataSources"));
         assertEquals(4, count("fimalib_static.tblCurves"));
         assertEquals(1, count("fimalib_user.tblUsers"));
     }
@@ -362,7 +364,7 @@ class ImportTest {
                 JOIN fimalib_static.tblLicences l ON l.pkLicenceID = x.pkfkLicenceID
                 WHERE s.fldSourceKind = 'public' AND (s.fldURL IS NULL OR s.fldTermsURL IS NULL
                     OR s.fldTermsChecked IS NULL OR l.fldAttribution IS NULL)""";
-        assertEquals(8, count("fimalib_static.tblLicenceSources"));
+        assertEquals(9, count("fimalib_static.tblLicenceSources"));
         assertEquals(0L, database.number(incomplete));
 
         database.rows("UPDATE fimalib_static.tblDataSources SET fldTermsURL = if(fldSourceName LIKE 'Euro%', 'own', NULL)");
@@ -555,11 +557,81 @@ class ImportTest {
         assertThrows(IOException.class, () -> indicators("FP.CPI.TOTL.ZG", countries, ""));
     }
 
-    /** Every indicator that is imported is described in the schema and the other way round. */
     @Test
     @Order(18)
+    void eurostatIndicators() throws Exception {
+        String yearly = """
+                freq,unit,sector,na_item,geo\\TIME_PERIOD\t2022 \t2023 \t2024\s
+                A,PC_GDP,S13,B9,DE\t-1.9 \t-2.5 \t-2.7 p
+                A,PC_GDP,S13,GD,DE\t65.0 \t62.3 \t62.2 p
+                A,PC_GDP,S13,GD,EA19\t90.0 \t88.0 \t88.0\s
+                A,PC_GDP,S13,GD,EA21\t89.0 \t87.0 \t87.1\s
+                A,PC_GDP,S13,GD,EL\t177.8 e\t164.3 b\t:\s
+                A,PC_GDP,S13,GD,UK\t: \t: \t:\s
+                A,PC_GDP,S13,D41PAY,DE\t1.0 \t1.0 \t1.0\s
+                """;
+        assertEquals(Map.of("converted", 4, "failed", 1, "skipped", 3), eurostat(yearly));
+        assertEquals("2022-12-31 1 0.650000 final, 2023-12-31 1 0.623000 final, 2024-12-31 1 0.622000 provisional",
+                eurostat("GOVERNMENT_DEBT", "A.PC_GDP.S13.GD.DE"));
+        assertEquals("2022-12-31 1 1.778000 estimated, 2023-12-31 1 1.643000 final",
+                eurostat("GOVERNMENT_DEBT", "A.PC_GDP.S13.GD.EL"));
+        assertEquals("2022-12-31 1 -0.019000 final, 2023-12-31 1 -0.025000 final, "
+                + "2024-12-31 1 -0.027000 provisional", eurostat("GOVERNMENT_BALANCE", "A.PC_GDP.S13.B9.DE"));
+
+        // The same value is final now, another one is removed
+        assertEquals(Map.of("converted", 2, "failed", 1, "skipped", 3, "unchanged", 2),
+                eurostat(yearly.replace("62.2 p", "62.2 ").replace("177.8 e", ": ")));
+        assertEquals("2022-12-31 1 0.650000 final, 2023-12-31 1 0.623000 final, 2024-12-31 1 0.622000 provisional, "
+                + "2024-12-31 2 0.622000 final", eurostat("GOVERNMENT_DEBT", "A.PC_GDP.S13.GD.DE"));
+        assertEquals("2022-12-31 1 1.778000 estimated, 2022-12-31 2 withdrawn, 2023-12-31 1 1.643000 final",
+                eurostat("GOVERNMENT_DEBT", "A.PC_GDP.S13.GD.EL"));
+
+        // Quarterly values are a series of their own
+        eurostat("""
+                freq,na_item,sector,unit,geo\\TIME_PERIOD\t2025-Q4 \t2026-Q1\s
+                Q,GD,S13,PC_GDP,DE\t63.0 \t63.5\s
+                """);
+        assertEquals("2025-12-31 1 0.630000 final, 2026-03-31 1 0.635000 final",
+                eurostat("GOVERNMENT_DEBT", "Q.GD.S13.PC_GDP.DE"));
+
+        // Rates are divided by 100, the index is not
+        eurostat("""
+                freq,unit,coicop18,geo\\TIME_PERIOD\t2026-02 \t2026-03\s
+                M,I25,TOTAL,DE\t100.9 \t101.2 e
+                M,RCH_A,TOTAL,DE\t2.0 \t2.1 e
+                M,RCH_A,TOTAL,EA\t1.9 \t2.6\s
+                M,RCH_A,TOTAL,EA21\t1.9 \t2.5\s
+                M,RCH_A,TOTAL,US\t2.5 \t2.6\s
+                """);
+        assertEquals("2026-02-28 1 100.900000 final, 2026-03-31 1 101.200000 estimated",
+                eurostat("HICP", "M.I25.TOTAL.DE"));
+        assertEquals("2026-02-28 1 0.020000 final, 2026-03-31 1 0.021000 estimated",
+                eurostat("HICP_INFLATION", "M.RCH_A.TOTAL.DE"));
+        assertEquals("M.RCH_A.TOTAL.DE, M.RCH_A.TOTAL.EA", text("SELECT group_concat(fldSourceKey ORDER BY fldSourceKey "
+                + "SEPARATOR ', ') FROM fimalib_data.tblSeries WHERE fldSourceKey LIKE ?", "M.RCH_A%"));
+        assertThrows(IOException.class, () -> eurostat("<error>Not found</error>"));
+    }
+
+    private static Map<String, Integer> eurostat(String file) throws Exception {
+        return imports.run(new EurostatIndicators(), "eurostat", file.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Returns all versions of the values of a series. */
+    private static String eurostat(String indicator, String key) throws SQLException {
+        return text("""
+                SELECT group_concat(concat_ws(' ', v.pkValueDate, v.pkVersion, round(v.fldValue, 6), v.fldStatus)
+                    ORDER BY v.pkValueDate, v.pkVersion SEPARATOR ', ')
+                FROM fimalib_data.tblSeriesValues v JOIN fimalib_data.tblSeries s USING (pkSeriesID)
+                JOIN fimalib_static.tblIndicators i ON i.pkIndicatorID = s.fkIndicatorID
+                WHERE i.fldIndicatorCode = ? AND s.fldSourceKey = ?""", indicator, key);
+    }
+
+    /** Every indicator that is imported is described in the schema and the other way round. */
+    @Test
+    @Order(19)
     void everyIndicatorIsImported() throws Exception {
-        assertEquals(WorldBankIndicators.INDICATORS.values().stream().sorted().toList(),
+        assertEquals(Stream.concat(WorldBankIndicators.INDICATORS.values().stream(),
+                EurostatIndicators.indicators().stream()).sorted().toList(),
                 database.rows("SELECT fldIndicatorCode FROM fimalib_static.tblIndicators ORDER BY fldIndicatorCode")
                         .stream().map(row -> row.get("fldIndicatorCode")).toList());
     }
