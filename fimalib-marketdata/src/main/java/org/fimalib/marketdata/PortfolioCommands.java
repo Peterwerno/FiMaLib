@@ -122,6 +122,23 @@ final class PortfolioCommands {
         if ((fixingRates == null) != (fixings == null) || (fixingDates == null) != (fixings == null)) {
             throw element.error("fixingRates, fixingDates and fixings belong together");
         }
+        Expression volatilityOf = compiler.formula(element, "volatilityOf", Type.STRING_LIST);
+        Expression volatilities = compiler.formula(element, "volatilities", Type.DOUBLE_LIST);
+        Expression volatilityTypes = compiler.formula(element, "volatilityTypes", Type.STRING_LIST);
+        Expression shifts = compiler.formula(element, "shifts", Type.DOUBLE_LIST);
+        if ((volatilityOf == null) != (volatilities == null)) throw element.error("volatilityOf and volatilities belong together");
+        if (volatilities == null && (volatilityTypes != null || shifts != null)) throw element.error("volatilityTypes and shifts need volatilities");
+        Expression optionCurves = compiler.formula(element, "optionCurves", Type.INT_LIST);
+        if (optionCurves != null && discount == null) throw element.error("optionCurves need a discountCurve");
+        Expression dividendInstruments = compiler.formula(element, "dividendInstruments", Type.INT_LIST);
+        Expression dividendDates = compiler.formula(element, "dividendDates", Type.DATE_LIST);
+        Expression dividends = compiler.formula(element, "dividends", Type.DOUBLE_LIST);
+        if ((dividendInstruments == null) != (dividends == null) || (dividendDates == null) != (dividends == null)) {
+            throw element.error("dividendInstruments, dividendDates and dividends belong together");
+        }
+        Expression yieldInstruments = compiler.formula(element, "yieldInstruments", Type.INT_LIST);
+        Expression dividendYields = compiler.formula(element, "dividendYields", Type.DOUBLE_LIST);
+        if ((yieldInstruments == null) != (dividendYields == null)) throw element.error("yieldInstruments and dividendYields belong together");
         Expression fixingSource = compiler.formula(element, "fixingSource", Type.STRING);
         boolean ownFilter = List.of("source", "priceType", "closing", "quality", "selection").stream()
                 .anyMatch(name -> element.getAttribute(name) != null);
@@ -138,6 +155,11 @@ final class PortfolioCommands {
         this.column(columns, element, compiler, "due", Type.DOUBLE_LIST, PortfolioValuation.Line::due);
         this.column(columns, element, compiler, "values", Type.DOUBLE_LIST, PortfolioValuation.Line::value);
         this.column(columns, element, compiler, "currencies", Type.STRING_LIST, PortfolioValuation.Line::currency);
+        this.column(columns, element, compiler, "deltas", Type.DOUBLE_LIST, line -> line.greeks().delta());
+        this.column(columns, element, compiler, "gammas", Type.DOUBLE_LIST, line -> line.greeks().gamma());
+        this.column(columns, element, compiler, "vegas", Type.DOUBLE_LIST, line -> line.greeks().vega());
+        this.column(columns, element, compiler, "thetas", Type.DOUBLE_LIST, line -> line.greeks().theta());
+        this.column(columns, element, compiler, "rhos", Type.DOUBLE_LIST, line -> line.greeks().rho());
         Variable baseValues = compiler.target(element, "baseValues", Type.DOUBLE_LIST);
         Variable messages = compiler.target(element, "messages", Type.STRING_LIST);
 
@@ -157,6 +179,17 @@ final class PortfolioCommands {
             }
             if (exchange.containsKey(portfolio.currency())) throw new ScriptException(portfolio.currency() + " is the currency of the portfolio and needs no exchange rate");
             exchange.put(portfolio.currency(), 1.0);
+
+            CurveData discountCurve = discount == null ? null : data.readCurve(discount.apply(frame));
+            Map<String, CurveData> curvesOfOptions = new HashMap<>();
+            if (discountCurve != null) curvesOfOptions.put(discountCurve.currency(), discountCurve);
+            if (optionCurves != null) {
+                CurveFilter settings = discount.apply(frame);
+                for (Object number : optionCurves.list(frame)) {
+                    CurveData curve = data.readCurve(new CurveFilter((Long) number, settings.source(), settings.quality(), settings.maxAge()));
+                    if (curvesOfOptions.put(curve.currency(), curve) != null) throw new ScriptException("Two curves for options in " + curve.currency());
+                }
+            }
 
             Map<String, CurveData> forwards = new HashMap<>();
             if (conventions != null) {
@@ -185,9 +218,13 @@ final class PortfolioCommands {
                     : new SeriesFilter(null, null, null, null, portfolio.selection(), null, null, null, null);
             PortfolioValuation valuation = new PortfolioValuation(frame, data, id, bookings(id, frame, data),
                     new PortfolioValuation.Settings(prices, maxAge == null ? null : (long) maxAge.number(frame),
-                            MarketDataCompiler.string(eventSource, frame), discount == null ? null : data.readCurve(discount.apply(frame)),
+                            MarketDataCompiler.string(eventSource, frame), discountCurve,
                             forwards, given, MarketDataCompiler.string(fixingSource, frame),
-                            floaterSpread == null ? 0 : floaterSpread.number(frame)));
+                            floaterSpread == null ? 0 : floaterSpread.number(frame),
+                            curvesOfOptions, volatilities == null ? Map.of() : volatilities(volatilityOf.list(frame), volatilities.list(frame),
+                                    volatilityTypes == null ? null : volatilityTypes.list(frame), shifts == null ? null : shifts.list(frame)),
+                            dividends == null ? Map.of() : dividends(dividendInstruments.list(frame), dividendDates.list(frame), dividends.list(frame)),
+                            dividendYields == null ? Map.of() : yields(yieldInstruments.list(frame), dividendYields.list(frame))));
             List<PortfolioValuation.Line> lines = valuation.calculate();
 
             double total = 0;
@@ -207,6 +244,45 @@ final class PortfolioCommands {
             MarketDataCompiler.store(baseValues, frame, converted);
             MarketDataCompiler.store(messages, frame, new ArrayList<Object>(valuation.getMessages()));
         });
+    }
+
+    private static Map<String, PortfolioValuation.GivenVolatility> volatilities(List<?> names, List<?> values, List<?> types, List<?> shifts) {
+        SwapCommands.checkSizes("volatilityOf", names, "volatilities", values);
+        if (types != null) SwapCommands.checkSizes("volatilityOf", names, "volatilityTypes", types);
+        if (shifts != null) SwapCommands.checkSizes("volatilityOf", names, "shifts", shifts);
+        Map<String, PortfolioValuation.GivenVolatility> volatilities = new HashMap<>();
+        for (int i = 0; i < names.size(); i++) {
+            String type = types == null ? null : (String) types.get(i);
+            if (type != null && !type.equals("normal") && !type.equals("lognormal")) {
+                throw new ScriptException("volatilityTypes must be lognormal or normal, but one is " + type);
+            }
+            if (volatilities.put((String) names.get(i), new PortfolioValuation.GivenVolatility(SwapCommands.number(values.get(i)), type,
+                    shifts == null ? 0 : SwapCommands.number(shifts.get(i)))) != null) {
+                throw new ScriptException("Two volatilities of " + names.get(i));
+            }
+        }
+
+        return volatilities;
+    }
+
+    private static Map<Long, Map<LocalDate, Double>> dividends(List<?> instruments, List<?> dates, List<?> amounts) {
+        SwapCommands.checkSizes("dividendInstruments", instruments, "dividends", amounts);
+        SwapCommands.checkSizes("dividendDates", dates, "dividends", amounts);
+        Map<Long, Map<LocalDate, Double>> dividends = new HashMap<>();
+        for (int i = 0; i < instruments.size(); i++) {
+            dividends.computeIfAbsent((Long) instruments.get(i), key -> new HashMap<>()).merge((LocalDate) dates.get(i),
+                    SwapCommands.number(amounts.get(i)), Double::sum);
+        }
+
+        return dividends;
+    }
+
+    private static Map<Long, Double> yields(List<?> instruments, List<?> values) {
+        SwapCommands.checkSizes("yieldInstruments", instruments, "dividendYields", values);
+        Map<Long, Double> yields = new HashMap<>();
+        for (int i = 0; i < instruments.size(); i++) yields.put((Long) instruments.get(i), SwapCommands.number(values.get(i)));
+
+        return yields;
     }
 
     private void column(Map<Variable, Column> columns, ScriptElement element, ScriptCompiler compiler, String name, Type type, Column column) {

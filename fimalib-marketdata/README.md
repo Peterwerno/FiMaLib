@@ -25,7 +25,7 @@ With a curve instead of a yield:
 
 ## Running a script
 
-[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. [swap-values.xml](examples/swap-values.xml) derives swap curves from invented quotes and values a swap and a floating rate note, it needs no import. [options.xml](examples/options.xml) values an American option, a cap and a swaption with invented quotes, it needs no import either. [bund-future-option.xml](examples/bund-future-option.xml) derives the volatility and the Greeks of an option on the Bund future from its price, also without an import. [bund-future.xml](examples/bund-future.xml) finds the cheapest to deliver bond for the price of a future and needs `bunds` and `bund-prices`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). [portfolio-value.xml](examples/portfolio-value.xml) values a [portfolio](../fimalib-portfolio/README.md). See [fimalib-import](../fimalib-import/README.md).
+[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. [swap-values.xml](examples/swap-values.xml) derives swap curves from invented quotes and values a swap and a floating rate note, it needs no import. [options.xml](examples/options.xml) values an American option, a cap and a swaption with invented quotes, it needs no import either. [bund-future-option.xml](examples/bund-future-option.xml) derives the volatility and the Greeks of an option on the Bund future from its price, also without an import. [bund-future.xml](examples/bund-future.xml) finds the cheapest to deliver bond for the price of a future and needs `bunds` and `bund-prices`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). [portfolio-value.xml](examples/portfolio-value.xml) values a [portfolio](../fimalib-portfolio/README.md), [portfolio-options.xml](examples/portfolio-options.xml) one with a cap and a swaption. See [fimalib-import](../fimalib-import/README.md).
 
     mvn package
     export FIMALIB_DB_URL=jdbc:mariadb://localhost/ FIMALIB_DB_USER=fimalib FIMALIB_DB_PASSWORD=... FIMALIB_USER_ID=...
@@ -91,7 +91,7 @@ Attributes in *italics* name variables that receive a result. They have to exist
 | `<cheapestToDeliver bonds prices delivery method notionalCoupon futurePrice repoRate>` *into factor impliedRepo grossBasis fairPrice* | Finds the cheapest to deliver bond of a future |
 | `<portfolio name>` *into currency* | Finds a [portfolio](#portfolios) you may read by its name or its number as a text |
 | `<positions of>` *instruments names kinds quantities currencies* | Reads the quantities of a portfolio on the trade date, without money. No licence for prices is needed |
-| `<portfolioValue of maxAge ...>` *into instruments names kinds quantities prices priceDates accrued due values currencies baseValues messages* | Values a portfolio on the trade date. `into` is the total in the currency of the portfolio, the lists have one entry for each position and cash balance |
+| `<portfolioValue of maxAge ...>` *into instruments names kinds quantities prices priceDates accrued due values currencies baseValues deltas gammas vegas thetas rhos messages* | Values a portfolio on the trade date. `into` is the total in the currency of the portfolio, the lists have one entry for each position and cash balance |
 
 Settlement date and yield formula follow from the [market convention](../fimalib-db/README.md#market-conventions) on the trade date. Numbers of instruments are valid in one installation only.
 
@@ -204,15 +204,20 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 <portfolioValue of="portfolio" maxAge="3" into="total" names="names" values="values" messages="messages"/>
 ```
 
-[fimalib-portfolio](../fimalib-portfolio/README.md) describes how to create, share and book portfolios. These commands need schema 1.7.0.
+[fimalib-portfolio](../fimalib-portfolio/README.md) describes how to create, share and book portfolios. These commands need schema 1.8.0.
 
 | Attribute | Meaning |
 | --- | --- |
-| `source`, `priceType`, `closing`, `quality`, `selection` | As for `quote`, for the prices of all bonds, shares and futures. If all are missing, the selection of the portfolio applies. Use a selection if the prices come from several sources |
+| `source`, `priceType`, `closing`, `quality`, `selection` | As for `quote`, for the prices of all bonds, shares and futures, also as underlyings of options. If all are missing, the selection of the portfolio applies. Use a selection if the prices come from several sources |
 | `maxAge` | Greatest age of the prices in days, by default 0. `priceDates` has the dates |
 | `eventSource` | Source of the dividends and splits |
 | `exchangeCurrencies`, `exchangeRates` | Currencies and the value of one unit in the currency of the portfolio |
-| `discountCurve` | Curve for swaps, FRAs and floating rate notes |
+| `discountCurve` | Curve for swaps, FRAs, floating rate notes and options |
+| `optionCurves` | Further curves for options on shares, indices and futures in other currencies |
+| `volatilityOf`, `volatilities` | Names of the options, caps, floors and swaptions, and a volatility for each |
+| `volatilityTypes`, `shifts` | For the same names, as in [options](#options): `'normal'` or `'lognormal'`. The types are needed for caps, floors and swaptions |
+| `dividendInstruments`, `dividendDates`, `dividends` | Numbers of the shares, ex dates and expected dividends for options |
+| `yieldInstruments`, `dividendYields` | Numbers of the shares or indices and their dividend yields for options |
 | `conventions`, `forwardCurves` | Codes of conventions and the forward curve for each, needed for Euribor |
 | `floaterSpread` | Spread over the zero rates for all floating rate notes, by default 0 |
 | `fixingRates`, `fixingDates`, `fixings` | Names of the reference rates, dates and fixings. For rates that are not named, the database is used, with `fixingSource` |
@@ -222,8 +227,11 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 - **Payments that have not been booked** are calculated, included in `due` and in the value, and reported in `messages`. This also applies to dividends, splits, redemptions and payments of swaps. A payment counts as booked if the portfolio has a `coupon`, `dividend`, `split`, `redemption` or `interest` of this instrument up to 10 days after its date. The amount is not compared.
 - **Futures** are worth the profit since the trades minus the margins that have been booked. An open future after its last trading day is an error.
 - **Swaps and FRAs** have their value per 100 notional in `prices`. **Floating rate notes** have a price from the curves, not a market price.
-- **Past payments of swaps and floating rate notes** need the old fixing. If it is missing, `messages` says that the payment is NOT included.
-- **Everything else that is missing is an error:** prices, licences, curves, current fixings or exchange rates. There is no total without a position, and the error names all positions concerned.
+- **Options** need a volatility for every open position. `prices` are for one share or point, for caps, floors and swaptions per 100 notional. Sold options have a negative value. An open option after its expiry is an error, and so is one on a share that was split after the first booking.
+- **Greeks** (`deltas`, `gammas`, `vegas`, `thetas`, `rhos`) are for the whole position in its currency, each for its own underlying, and only for options. They are 0 for everything else, although a share or a swap has a delta, too.
+- **Dividends for options** are not read from the database. If none are given, `messages` says so. A dividend yield of 0 confirms that there are none.
+- **Past payments of swaps, caps, floors and floating rate notes** need the old fixing. If it is missing, `messages` says that the payment is NOT included.
+- **Everything else that is missing is an error:** prices, licences, curves, volatilities, current fixings or exchange rates. There is no total without a position, and the error names all positions concerned.
 - **Always show `messages`** with the result.
 
 ### Repeating a calculation
@@ -258,7 +266,7 @@ The result of a script names every source it got data from, each one once: `Scri
 - Curves with cubic splines and histories of curves are not supported yet.
 - There is no source for swap rates, fixings of ESTR and Euribor, repo rates and exchange rates: scripts need them as inputs, or fixings as own time series in the database. Prices of futures have to be imported from own files.
 - Swaps are limited to fixed against ESTR, Euribor 3M or Euribor 6M. Basis and currency swaps, amortising notionals, floating rate notes with ESTR or a floor, and curves with cubic splines from swap rates are missing in scripts.
-- Volatilities have to be given, there is no source for them. Each option has one volatility, without a surface or a smile. Options cannot be booked in portfolios yet.
+- Volatilities have to be given, there is no source for them. Each option has one volatility, without a surface or a smile.
 - The deliverable bonds of a future have to be chosen by the user.
 - Shares cannot be chosen by venue or with a `selection`, and `quality` covers their prices only, not dividends and splits. The risk free rate cannot follow a curve over time.
 - Single trades (`tblPriceObservations`) and results of auctions cannot be read yet.

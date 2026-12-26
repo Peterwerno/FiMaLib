@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Values a portfolio with a cap and a swaption and adds up their sensitivities to
+  the volatility. Load options.csv and option-bookings.csv from the examples of
+  fimalib-portfolio into a portfolio first.
+  All rates and volatilities in this example are INVENTED, because there is no free
+  source for them. Replace them with your own quotes.
+-->
+<script xmlns="https://fimalib.org/ns/script/2" name="Options in a portfolio">
+  <variable name="portfolioName" type="string" value="'Options'" input="true"/>
+  <variable name="tradeDate" type="date" value="date('2026-12-23')" input="true"/>
+
+  <variable name="portfolio" type="int" value="0"/>
+  <variable name="currency" type="string" value="''"/>
+  <variable name="estr" type="int" value="0"/>
+  <variable name="euribor" type="int" value="0"/>
+  <variable name="total" type="double" value="0"/>
+  <variable name="names" type="string[]" value="[]"/>
+  <variable name="quantities" type="double[]" value="[]"/>
+  <variable name="values" type="double[]" value="[]"/>
+  <variable name="vegas" type="double[]" value="[]"/>
+  <variable name="thetas" type="double[]" value="[]"/>
+  <variable name="messages" type="string[]" value="[]"/>
+
+  <marketdata tradeDate="tradeDate">
+    <portfolio name="portfolioName" into="portfolio" currency="currency"/>
+
+    <swapCurve convention="'EUR_ESTR_OIS'" into="estr"
+               terms="[1/12, 0.5, 1, 2, 5, 10]" rates="[0.0193, 0.0196, 0.0201, 0.0212, 0.0238, 0.0269]"/>
+    <swapCurve convention="'EUR_EURIBOR_6M'" discountCurve="estr" into="euribor"
+               fixing="0.0213" fraStarts="[0.5]" fraRates="[0.0218]"
+               terms="[2, 5, 10]" rates="[0.0229, 0.0254, 0.0282]"/>
+
+    <!-- Normal volatilities of 75 and 80 basis points per year -->
+    <portfolioValue of="portfolio" discountCurve="estr" conventions="['EUR_EURIBOR_6M']" forwardCurves="[euribor]"
+                    volatilityOf="['Cap 2031', 'Payer 1y5y']" volatilities="[0.0075, 0.008]" volatilityTypes="['normal', 'normal']"
+                    into="total" names="names" quantities="quantities" values="values" vegas="vegas" thetas="thetas" messages="messages"/>
+  </marketdata>
+
+  <out name="total" value="total"/>
+  <out name="currency" value="currency"/>
+  <out name="name" value="names"/>
+  <out name="quantity" value="quantities"/>
+  <out name="value" value="values"/>
+  <!-- Divide by 10,000 for one basis point of volatility -->
+  <out name="vega" value="vegas"/>
+  <!-- Change until the next day -->
+  <out name="theta" value="thetas"/>
+  <out name="messages" value="messages"/>
+</script>

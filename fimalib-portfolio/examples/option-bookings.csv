@@ -1,0 +1,4 @@
+date,kind,instrument,quantity,amount,currency,reference,comment
+2026-12-01,deposit,,,500000,EUR,2026-101,Start
+2026-12-01,buy,Cap 2031,10000000,-120000,,2026-102,Invented premium
+2026-12-01,sell,Payer 1y5y,5000000,75000,,2026-103,Invented premium

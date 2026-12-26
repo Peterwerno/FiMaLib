@@ -24,7 +24,10 @@ package org.fimalib.portfolio;
  * @author Peter Werno
  */
 public enum InstrumentKind {
-    CASH, BOND, SHARE, FUTURE, SWAP, FRA, FLOATER;
+    CASH, BOND, SHARE, FUTURE, SWAP, FRA, FLOATER,
+    /** An option on a share, an equity index or a future */
+    OPTION,
+    CAP, FLOOR, SWAPTION;
 
     /** Returns whether prices are per 100 nominal and accrued interest is paid. */
     boolean isNote() {
@@ -33,6 +36,10 @@ public enum InstrumentKind {
 
     /** Returns whether it is an agreement that has a value, but no price. */
     boolean isAgreement() {
-        return this == SWAP || this == FRA;
+        return this == SWAP || this == FRA || this.isRateOption();
+    }
+
+    boolean isRateOption() {
+        return this == CAP || this == FLOOR || this == SWAPTION;
     }
 }

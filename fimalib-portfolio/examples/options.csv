@@ -1,0 +1,3 @@
+name,kind,convention,start,end,payfixed,strike,expiry
+Cap 2031,cap,EUR_EURIBOR_6M,2027-06-28,2031-12-28,,0.03,
+Payer 1y5y,swaption,EUR_EURIBOR_6M,,2032-12-28,true,0.0275,2027-12-23

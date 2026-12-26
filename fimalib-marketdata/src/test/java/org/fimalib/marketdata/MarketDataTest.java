@@ -89,7 +89,7 @@ public class MarketDataTest {
                 "The test server already has a FiMaLib database");
         installed = true;
         for (String name : List.of("db/schema-1.0.0", "db/schema-1.1.0", "db/schema-1.2.0", "db/schema-1.3.0",
-                "db/schema-1.4.0", "db/schema-1.5.0", "marketdata/sample", "db/schema-1.6.0", "db/schema-1.7.0")) {
+                "db/schema-1.4.0", "db/schema-1.5.0", "marketdata/sample", "db/schema-1.6.0", "db/schema-1.7.0", "db/schema-1.8.0")) {
             try (InputStream in = MarketDataTest.class.getResourceAsStream("/org/fimalib/" + name + ".sql")) {
                 String script = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("(?m)^--.*$", "");
                 for (String sql : script.split(";\\s*(\\n|$)")) {
@@ -839,7 +839,7 @@ public class MarketDataTest {
         StringBuilder targets = new StringBuilder();
         StringBuilder results = new StringBuilder("<out name='total' value='total'/>");
         for (String list : List.of("instruments:int", "names:string", "kinds:string", "quantities:double", "prices:double", "priceDates:date",
-                "accrued:double", "due:double", "values:double", "currencies:string", "baseValues:double", "messages:string")) {
+                "accrued:double", "due:double", "deltas:double", "vegas:double", "thetas:double", "values:double", "currencies:string", "baseValues:double", "messages:string")) {
             String[] parts = list.split(":");
             commands.append("<variable name='").append(parts[0]).append("' type='").append(parts[1]).append("[]' value='[]'/>");
             targets.append(' ').append(parts[0]).append("='").append(parts[0]).append("'");
@@ -1064,6 +1064,146 @@ public class MarketDataTest {
                 .run(Map.of("portfolioName", "Example")).values();
         assertEquals(500000 - 13638.693178681191, (double) values.get("total"), 0.01);
         assertEquals(List.of("Payer 2033", "Cash"), values.get("name"));
+        assertEquals(List.of(), values.get("messages"));
+    }
+
+    private static final String OPTIONS = "name,kind,convention,start,end,payfixed,underlying,type,style,premium,strike,expiry,multiplier\n";
+
+    @Test
+    public void testPortfolioWithShareOptions() throws SQLException {
+        portfolio("Share options", null, OPTIONS + """
+                Put,option,,,,,SHARE,put,american,,110,2026-06-19,10
+                Call,option,,,,,INDEX,call,european,,50,2026-06-19,5
+                """, BOOKINGS + "2026-01-09,,buy,Put,3,6,,,1\n2026-01-09,,sell,Call,2,3,,,2\n");
+        execute("INSERT INTO fimalib_data.tblCurveSnapshots (pkSnapshotID,fkCurveID,fldCurveDate,fkDataSourceID,fldVersion,fldRecorded,fkRunID) VALUES "
+                + "('00000000-0000-7000-8000-000000000099',22,'2026-01-12',1,1,'2026-01-12 18:00',1)");
+        execute("INSERT INTO fimalib_data.tblCurvePoints (pkfkSnapshotID,pkPointKind,pkTerm,pkSecondAxis,fldTenor,fldValue) VALUES "
+                + "('00000000-0000-7000-8000-000000000099','zero',1,0,'1Y',0.03)");
+        try {
+            String vols = "discountCurve='22' volatilityOf='[`Put`, `Call`]' volatilities='[0.3, 0.2]' ";
+            Map<String, Object> values = value(1, "2026-01-12", "Share options", vols + "dividendInstruments='[30]' "
+                    + "dividendDates='[date(`2026-05-12`)]' dividends='[2.0]' yieldInstruments='[31]' dividendYields='[0.01]'");
+            List<?> single = (List<?>) run(1, "2026-01-12", null, "<variable name='a' type='double' value='0'/><variable name='b' type='double' value='0'/>"
+                    + "<variable name='c' type='double' value='0'/><variable name='e' type='double' value='0'/>"
+                    + "<optionValue type='`put`' style='`american`' spot='108.0' strike='110.0' expiry='date(`2026-06-19`)' volatility='0.3' curve='22' "
+                    + "dividendDates='[date(`2026-05-12`)]' dividends='[2.0]' into='a' delta='b'/>"
+                    + "<optionValue type='`call`' style='`european`' spot='52.4' strike='50.0' expiry='date(`2026-06-19`)' volatility='0.2' curve='22' "
+                    + "dividendYield='0.01' into='c' vega='e'/><out name='all' value='[a, b, c, e]'/>").get("all");
+            assertEquals(List.of("Put", "Call", "Cash"), values.get("names"));
+            assertEquals(List.of("option", "option", "cash"), values.get("kinds"));
+            assertEquals(30 * (double) single.get(0), first(values, "values"), 1e-9);
+            assertEquals(30 * (double) single.get(1), first(values, "deltas"), 1e-9);
+            assertEquals(-10 * (double) single.get(2), (double) ((List<?>) values.get("values")).get(1), 1e-9);
+            assertEquals(-10 * (double) single.get(3), (double) ((List<?>) values.get("vegas")).get(1), 1e-9);
+            // -180 + 30
+            assertEquals(30 * (double) single.get(0) - 10 * (double) single.get(2) - 150, (double) values.get("total"), 1e-9);
+            assertEquals(List.of(), values.get("messages"));
+
+            assertEquals(2, ((List<?>) value(1, "2026-01-12", "Share options", vols).get("messages")).size());
+            assertFails("Put: Its volatility is missing; Call: Its volatility is missing", () -> value(1, "2026-01-12", "Share options", "discountCurve='22'"));
+            assertFails("Put: A discountCurve or one of the optionCurves in EUR is needed", () -> value(1, "2026-01-12", "Share options",
+                    "volatilityOf='[`Put`, `Call`]' volatilities='[0.3, 0.2]'"));
+            assertFails("must be lognormal", () -> value(1, "2026-01-12", "Share options", vols + "volatilityTypes='[`normal`, `normal`]'"));
+            // The split on 8 January changed the terms of older options
+            portfolio("Old option", null, OPTIONS + "Put,option,,,,,SHARE,put,american,,440,2026-06-19,10\n",
+                    BOOKINGS + "2026-01-07,,buy,Put,3,6,,,1\n");
+            assertFails("The share was split on 2026-01-08", () -> value(1, "2026-01-12", "Old option",
+                    "discountCurve='22' volatilityOf='[`Put`]' volatilities='[0.3]'"));
+        }
+        finally {
+            execute("DELETE FROM fimalib_data.tblCurvePoints WHERE pkfkSnapshotID = '00000000-0000-7000-8000-000000000099'");
+            execute("DELETE FROM fimalib_data.tblCurveSnapshots WHERE pkSnapshotID = '00000000-0000-7000-8000-000000000099'");
+        }
+    }
+
+    @Test
+    public void testPortfolioWithFutureOptions() throws SQLException {
+        execute("INSERT INTO fimalib_static.tblInstruments (pkInstrumentID,fkInstrumentTypeID,fldDescription,fldOrigin,fldStatus) VALUES "
+                + "(890,25,'Bund future March','local','active')");
+        execute("INSERT INTO fimalib_static.tblInstrumentCodes (fkInstrumentID,fkInstrumentCodeTypeID,fldCode) VALUES (890,1,'FGBLH7')");
+        execute("INSERT INTO fimalib_static.tblContracts (pkfkInstrumentID,fldContractKind,fkCurrencyID,fldEndDate,fldMultiplier) VALUES "
+                + "(890,'future',2,'2027-03-08',1000)");
+        execute("INSERT INTO fimalib_data.tblSeries (pkSeriesID,fkInstrumentID,fldSeriesName,fkDataSourceID,fldPriceType,fldQuotation,fldMeasure,"
+                + "fldFrequency,fldUnit,fkCurrencyID) VALUES (890,890,'Future',1,'reference','perUnit','close','daily','perUnit',2)");
+        execute("INSERT INTO fimalib_data.tblSeriesValues (pkSeriesID,pkValueDate,pkVersion,fldValue,fldRecorded,fldStatus,fkRunID) VALUES "
+                + "(890,'2026-12-23',1,128.5,'2026-12-23 18:00','final',1),(890,'2027-02-22',1,130,'2026-12-23 18:00','final',1)");
+
+        portfolio("Future options", null, OPTIONS + """
+                Margined,option,,,,,FGBLH7,call,american,margined,129,2027-02-19,
+                Upfront,option,,,,,FGBLH7,call,european,upfront,129,2027-02-19,
+                """, BOOKINGS + "2026-12-01,,buy,Margined,2,0.9,,,1\n2026-12-01,,buy,Upfront,1,0.9,,,2\n2026-12-02,,margin,Margined,,,,100,3\n");
+        String vols = CURVES + "volatilityOf='[`Margined`, `Upfront`]' volatilities='[0.06, 0.06]'";
+        String command = "<futureOptionValue type='`call`' style='`european`' premium='`%s`' %s futurePrice='128.5' strike='129.0' "
+                + "expiry='date(`2027-02-19`)' volatility='0.06' into='%s'/>";
+        List<?> single = swaps(command.formatted("margined", "", "x") + command.formatted("upfront", "curve='estr'", "y"));
+        Map<String, Object> values = value(1, "2026-12-23", "Future options", vols);
+        assertEquals((double) single.get(0), first(values, "prices"), 1e-12);
+        // Profit since the purchase without the margin of 100 that is already in the cash balance
+        assertEquals(2000 * ((double) single.get(0) - 0.9) - 100, first(values, "values"), 1e-8);
+        assertEquals(1000 * (double) single.get(1), (double) ((List<?>) values.get("values")).get(1), 1e-8);
+        assertTrue(first(values, "deltas") > 0 && first(values, "deltas") < 2000);
+
+        assertFails("Margined: The option expired on 2027-02-19, book its exercise or expiry", () -> value(1, "2027-02-22", "Future options", ""));
+        // The future is delivered at the strike: 1 point of profit for each of the two contracts, minus the premium
+        book("Future options", "2027-02-19,,exercise,Margined,-2,,,,4\n2027-02-19,,buy,FGBLH7,2,129,,,5\n2027-02-19,,expiry,Upfront,-1,,,,6\n");
+        values = value(1, "2027-02-22", "Future options", "");
+        assertEquals(2000 * (130 - 129 - 0.9) - 900, (double) values.get("total"), 1e-8);
+        book("Future options", "2027-02-19,,margin,Margined,,,,-1900,7\n");
+        values = value(1, "2027-02-22", "Future options", "");
+        assertEquals(List.of("Bund future March", "Cash"), values.get("names"));
+        assertEquals(2000 * (130 - 129 - 0.9) - 900, (double) values.get("total"), 1e-8);
+    }
+
+    @Test
+    public void testPortfolioWithRateOptions() throws SQLException {
+        portfolio("Rate options", null, OPTIONS + """
+                Cap,cap,EUR_EURIBOR_6M,2027-06-28,2031-12-28,,,,,,0.03,,
+                Floor,floor,EUR_EURIBOR_6M,2026-03-16,2028-03-15,,,,,,0.022,,
+                Swaption,swaption,EUR_EURIBOR_6M,,2032-12-28,true,,,,,0.0275,2027-12-23,
+                """, BOOKINGS + "2026-06-01,,buy,Cap,10000000,,,0,1\n2026-06-01,,sell,Floor,10000000,,,0,2\n2026-06-01,,buy,Swaption,10000000,,,0,3\n");
+        String both = "volatility='0.0075' volatilityType='`normal`' notional='1e7' discountCurve='estr' forwardCurve='euribor' ";
+        String fixed = "fixingDates='[date(`2026-03-12`), date(`2026-09-11`)]' fixings='[0.02, 0.0207]' ";
+        double cap = (double) swaps("<capValue convention='`EUR_EURIBOR_6M`' type='`cap`' start='date(`2027-06-28`)' end='date(`2031-12-28`)' strike='0.03' "
+                + both + "into='x'/>").get(0);
+        List<?> floor = swaps("<capValue convention='`EUR_EURIBOR_6M`' type='`floor`' start='date(`2026-03-16`)' end='date(`2028-03-15`)' strike='0.022' "
+                + both + fixed + "into='x' delta='y'/>");
+        double swaption = (double) swaps("<swaptionValue convention='`EUR_EURIBOR_6M`' expiry='date(`2027-12-23`)' end='date(`2032-12-28`)' strike='0.0275' "
+                + "payFixed='true' " + both + "into='x'/>").get(0);
+
+        String names = "volatilityOf='[`Cap`, `Floor`, `Swaption`]' volatilities='[0.0075, 0.0075, 0.0075]' ";
+        String attributes = CURVES + names + "volatilityTypes='[`normal`, `normal`, `normal`]' fixingRates='[`Euribor 6M`, `Euribor 6M`]' " + fixed;
+        Map<String, Object> values = value(1, "2026-12-23", "Rate options", attributes);
+        List<?> found = (List<?>) values.get("values");
+        // The first period of the sold floor is over: it cost 0.2 % for 183 days
+        double paid = -1e7 * 0.002 * 183 / 360;
+        assertEquals(paid, (double) ((List<?>) values.get("due")).get(1), 1e-6);
+        assertEquals(cap, (double) found.get(0), 1e-6);
+        assertEquals(paid - (double) floor.get(0), (double) found.get(1), 1e-6);
+        assertEquals(-(double) floor.get(1), (double) ((List<?>) values.get("deltas")).get(1), 1e-3);
+        assertEquals(swaption, (double) found.get(2), 1e-6);
+        assertEquals(1, ((List<?>) values.get("messages")).size());
+
+        book("Rate options", "2026-09-15,,interest,Floor,,,,-10166.67,4\n");
+        values = value(1, "2026-12-23", "Rate options", attributes);
+        assertEquals(List.of(), values.get("messages"));
+        assertEquals(-(double) floor.get(0), (double) ((List<?>) values.get("values")).get(1), 1e-6);
+
+        assertFails("The type of its volatility is missing", () -> value(1, "2026-12-23", "Rate options", CURVES + names));
+        assertFails("Two volatilities of Cap", () -> value(1, "2026-12-23", "Rate options", CURVES + "volatilityOf='[`Cap`, `Cap`]' volatilities='[1.0, 1.0]'"));
+        assertFails("Swaption: The option expired on 2027-12-23", () -> value(1, "2027-12-24", "Rate options", ""));
+    }
+
+    @Test
+    public void testPortfolioOptionsExample() throws IOException, SQLException {
+        Path files = Path.of("../fimalib-portfolio/examples");
+        portfolio("Example of options", null, Files.readString(files.resolve("options.csv")), Files.readString(files.resolve("option-bookings.csv")));
+        Map<String, Object> values = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                .compile(Files.readAllBytes(Path.of("examples/portfolio-options.xml")))
+                .run(Map.of("portfolioName", "Example of options")).values();
+        assertEquals(List.of("Cap 2031", "Payer 1y5y", "Cash"), values.get("name"));
+        List<?> found = (List<?>) values.get("value");
+        assertTrue((double) found.get(0) > 0 && (double) found.get(1) < 0);
+        assertEquals(455000.0, found.get(2));
         assertEquals(List.of(), values.get("messages"));
     }
 

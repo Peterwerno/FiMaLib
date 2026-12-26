@@ -17,6 +17,7 @@ The database schema of FiMaLib for MariaDB 10.11 or later, `BondReader`, which r
 | [`roles-1.6.0.sql`](src/main/resources/org/fimalib/db/roles-1.6.0.sql) | Rights of the role on the new table |
 | [`schema-1.7.0.sql`](src/main/resources/org/fimalib/db/schema-1.7.0.sql) | Upgrade: portfolios with access rights, contracts and bookings |
 | [`roles-1.7.0.sql`](src/main/resources/org/fimalib/db/roles-1.7.0.sql) | Rights of the role on the new tables |
+| [`schema-1.8.0.sql`](src/main/resources/org/fimalib/db/schema-1.8.0.sql) | Upgrade: options, caps, floors and swaptions in portfolios |
 
 ## Databases
 
@@ -45,14 +46,15 @@ Version 1.0.0 covers government bonds, prices, time series, curves, licences, da
     mariadb --default-character-set=utf8mb4 -u root -p < roles-1.6.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.7.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < roles-1.7.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < schema-1.8.0.sql
 
-To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0. Portfolios, the import `shares` and every script with market data need 1.7.0, `BondReader` needs 1.3.0 or later.
+To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0. The import `shares` and every script with market data need 1.7.0, portfolios 1.8.0, `BondReader` needs 1.3.0 or later.
 
 The first script never drops or overwrites anything. It stops at once if `fimalib_raw` already exists. Check that it was completed:
 
     SELECT * FROM fimalib_static.tblVersions;
 
-This must return four rows, with version 1.7.0 for `static`, 1.1.0 for `data` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
+This must return four rows, with version 1.8.0 for `static`, 1.2.0 for `data` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
 
 ## Market conventions
 
@@ -128,7 +130,7 @@ All start two TARGET business days after the trade, and dates are moved with the
 | --- | --- |
 | `tblPortfolios` | Name, owner, currency and selection of prices |
 | `tblPortfolioRights` | Access of other users and groups, `read` or `write` |
-| `tblContracts` | Swaps, FRAs and floating rate notes of one portfolio, and listed futures |
+| `tblContracts` | Swaps, FRAs, floating rate notes and options of one portfolio, and listed futures |
 | `tblPortfolioTransactions` | Bookings, append only |
 
 The names of portfolios and private contracts are not in `tblInstruments`, because every user can read that. Holdings are always calculated from the bookings and not stored.
