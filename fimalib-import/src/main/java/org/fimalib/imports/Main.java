@@ -94,18 +94,22 @@ public final class Main {
                       indicators             GDP, inflation and other indicators of all countries, World Bank
                       eurostat               government debt and monthly inflation of European countries
                       shares <file>          own list, prices or events of shares, indices and futures
-                    Environment: FIMALIB_DB_URL, FIMALIB_DB_USER, FIMALIB_DB_PASSWORD, FIMALIB_ARCHIVE (optional)""");
+                    Environment: FIMALIB_DB_URL, FIMALIB_DB_USER, FIMALIB_DB_PASSWORD, FIMALIB_ARCHIVE (optional),
+                      FIMALIB_USER_ID (your number in tblUsers, only for a file or address of your own)""");
             System.exit(2);
         }
         String archive = System.getenv("FIMALIB_ARCHIVE");
         try (Database database = new Database(DriverManager.getConnection(environment("FIMALIB_DB_URL"),
                 environment("FIMALIB_DB_USER"), environment("FIMALIB_DB_PASSWORD")))) {
-            Import imports = new Import(database, archive == null ? null : Path.of(archive));
+            Command command = COMMANDS.get(args[0]);
+            String file = !treasury && args.length > 1 && !isDate(command, args[1]) ? args[1] : null;
+            // A person has chosen this file, so somebody else has to approve its values.
+            Long person = file == null ? null : Long.valueOf(environment("FIMALIB_USER_ID"));
+            Import imports = new Import(database, archive == null ? null : Path.of(archive), person);
             if (treasury) {
                 LocalDate from = args.length > 1 ? LocalDate.parse(args[1]) : LocalDate.now().minusDays(60);
                 importTreasury(imports, from);
             } else {
-                Command command = COMMANDS.get(args[0]);
                 boolean failed = false;
                 for (String origin : origins(command, args.length > 1 ? args[1] : null)) {
                     try {
@@ -123,8 +127,12 @@ public final class Main {
         }
     }
 
+    private static boolean isDate(Command command, String argument) {
+        return command.daily() && argument.matches("\\d{4}-\\d{2}-\\d{2}");
+    }
+
     private static List<String> origins(Command command, String argument) {
-        if (argument != null && !(command.daily() && argument.matches("\\d{4}-\\d{2}-\\d{2}"))) {
+        if (argument != null && !isDate(command, argument)) {
             return List.of(argument);
         }
         return command.addresses().apply(argument == null ? LocalDate.now().minusDays(60) : LocalDate.parse(argument));

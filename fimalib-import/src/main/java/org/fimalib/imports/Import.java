@@ -50,15 +50,23 @@ class Import {
     private final Database database;
     private final ReferenceData references;
     private final Path archive;
+    private final long userId;
 
     /**
      * @param database the database, transactions are controlled by this class
      * @param archive directory for the original files, or null to keep none
+     * @param personId number of the person who provides the files, or null if they come from the address of the
+     *     source. Nobody can approve values that the same person has provided.
      */
-    Import(Database database, Path archive) throws SQLException {
+    Import(Database database, Path archive, Long personId) throws SQLException {
         this.database = database;
         this.archive = archive;
+        if (personId != null && database.row("SELECT pkUserID FROM fimalib_user.tblUsers WHERE pkUserID = ? "
+                + "AND fldUserKind = 'person' AND fldDeleted IS NULL", personId) == null) {
+            throw new IllegalArgumentException("There is no person with the number " + personId + " in tblUsers");
+        }
         this.references = new ReferenceData(database);
+        this.userId = personId == null ? references.userId() : personId;
         database.commit();
     }
 
@@ -72,7 +80,7 @@ class Import {
      */
     Map<String, Integer> run(Source source, String origin, byte[] file) throws IOException, SQLException {
         long runId = database.insert("fimalib_data.tblRuns", Row
-                .of("fkProcedureVersionID", findProcedure(source)).with("fldUserID", references.userId())
+                .of("fkProcedureVersionID", findProcedure(source)).with("fldUserID", userId)
                 .with("fldStarted", now()).with("fldStatus", "running").with("fldParameters", origin)
                 .with("fldSoftwareVersion", SOFTWARE_VERSION));
         database.commit();

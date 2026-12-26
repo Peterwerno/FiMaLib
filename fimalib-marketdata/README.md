@@ -112,7 +112,7 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 
 - **The choice must be unique.** If several series match, the script fails and lists them.
 - **`selection`** names a ranking in `tblSeriesSelections` and replaces the first four attributes. The first series with a suitable value is used.
-- **Gold** is a value that was reviewed after it was recorded. If it is corrected later, the reviewed version counts until the correction has been reviewed. A withdrawn value is missing in any case.
+- **Gold** is a value that a person has [approved](../fimalib-review/README.md) after it was recorded. Imported values are silver. Values marked as suspicious or rejected are never used. If it is corrected later, the reviewed version counts until the correction has been reviewed. A withdrawn value is missing in any case.
 
 ### Curves
 
