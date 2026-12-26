@@ -62,13 +62,13 @@ public class PortfolioStoreTest {
             INSERT INTO fimalib_user.tblGroups (pkGroupID,fldGroupName) VALUES (1,'Trading'),(2,'Sales');
             INSERT INTO fimalib_user.tblUserGroups (pkfkUserID,pkfkGroupID) VALUES (1,2),(2,1),(3,1),(4,1);
             INSERT INTO fimalib_static.tblInstruments (pkInstrumentID,fkInstrumentTypeID,fldDescription,fldOrigin,fldStatus) VALUES
-                (1001,2,'Germany','local','active'),(1002,11,'US dollar','local','active'),(1003,3,'Issuer','local','active'),
+                (1002,11,'US dollar','local','active'),(1003,3,'Issuer','local','active'),
                 (1010,21,'Bond 2035','local','active'),(1011,21,'Bill 2027','local','active'),(1012,24,'Share','local','active'),
                 (1013,25,'Bund future','local','active'),(1014,12,'Index','local','active');
-            INSERT INTO fimalib_static.tblCountries (pkfkInstrumentID,fldISOCode) VALUES (1001,'DE');
             INSERT INTO fimalib_static.tblCurrencies (pkfkInstrumentID,fldISOCode,fldDecimals,fldSubunits) VALUES (1002,'USD',2,100);
             INSERT INTO fimalib_static.tblDataSources (pkDataSourceID,fldSourceName,fldSourceKind,fldActive) VALUES (1,'Test','own',1);
-            INSERT INTO fimalib_static.tblLegalEntities (pkfkInstrumentID,pkfkDataSourceID,fldEntityKind,fkCountryID) VALUES (1003,1,'government',1001);
+            INSERT INTO fimalib_static.tblLegalEntities (pkfkInstrumentID,pkfkDataSourceID,fldEntityKind,fkCountryID)
+            SELECT 1003, 1, 'government', pkfkInstrumentID FROM fimalib_static.tblCountries WHERE fldCountryCode = 'DE';
             INSERT INTO fimalib_static.tblInstrumentCodeTypes (pkInstrumentCodeTypeID,fldInstrumentCodeTypeName,fkDataSourceID) VALUES (101,'Test',1);
             INSERT INTO fimalib_static.tblInstrumentCodes (fkInstrumentID,fkInstrumentCodeTypeID,fldCode) VALUES
                 (1010,101,'BOND'),(1011,101,'BILL'),(1012,101,'SHARE'),(1013,101,'FGBL'),(1014,101,'INDEX');
@@ -101,7 +101,7 @@ public class PortfolioStoreTest {
         assertEquals(0, number("SELECT count(*) FROM information_schema.schemata WHERE schema_name LIKE 'fimalib%'"),
                 "The test server already has a FiMaLib database");
         installed = true;
-        for (int minor = 0; minor <= 8; minor++) {
+        for (int minor = 0; minor <= 9; minor++) {
             try (InputStream in = PortfolioStoreTest.class.getResourceAsStream("/org/fimalib/db/schema-1." + minor + ".0.sql")) {
                 run(new String(in.readAllBytes(), StandardCharsets.UTF_8));
             }

@@ -18,6 +18,8 @@ The database schema of FiMaLib for MariaDB 10.11 or later, `BondReader`, which r
 | [`schema-1.7.0.sql`](src/main/resources/org/fimalib/db/schema-1.7.0.sql) | Upgrade: portfolios with access rights, contracts and bookings |
 | [`roles-1.7.0.sql`](src/main/resources/org/fimalib/db/roles-1.7.0.sql) | Rights of the role on the new tables |
 | [`schema-1.8.0.sql`](src/main/resources/org/fimalib/db/schema-1.8.0.sql) | Upgrade: options, caps, floors and swaptions in portfolios |
+| [`schema-1.9.0.sql`](src/main/resources/org/fimalib/db/schema-1.9.0.sql) | Upgrade: all countries, groups of countries, supranational issuers |
+| [`roles-1.9.0.sql`](src/main/resources/org/fimalib/db/roles-1.9.0.sql) | Rights of the role on the new tables |
 
 ## Databases
 
@@ -47,14 +49,16 @@ Version 1.0.0 covers government bonds, prices, time series, curves, licences, da
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.7.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < roles-1.7.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.8.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < schema-1.9.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < roles-1.9.0.sql
 
-To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0. The import `shares` and every script with market data need 1.7.0, portfolios 1.8.0, `BondReader` needs 1.3.0 or later.
+To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0. The import `shares` and every script with market data need 1.7.0, portfolios 1.8.0, `<bonds>` in scripts 1.9.0, `BondReader` needs 1.3.0 or later.
 
 The first script never drops or overwrites anything. It stops at once if `fimalib_raw` already exists. Check that it was completed:
 
     SELECT * FROM fimalib_static.tblVersions;
 
-This must return four rows, with version 1.8.0 for `static`, 1.2.0 for `data` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
+This must return four rows, with version 1.9.0 for `static`, 1.2.0 for `data` and 1.0.0 for the others. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
 
 ## Market conventions
 
@@ -84,6 +88,43 @@ A bond refers to a convention such as `DE_GOVT` with `tblBonds.fkConventionID`. 
 - **A date before the first rule is an error.** FiMaLib does not guess.
 
 Limits of the rules shipped with FiMaLib: `DE_GOVT` describes OTC trading, trades on German exchanges were already settled in T+2 before October 2014. New issues bought in a syndicate or before the issue date have their own settlement date. When T+1 was introduced for US Treasuries has not been researched. `US_FED` has the holidays of the Federal Reserve Banks. On Good Friday and some other days they are open while SIFMA recommends that the market closes.
+
+## Countries and groups of countries
+
+`tblCountries` has the 249 countries and territories of ISO 3166-1. `fldCountryCode` identifies every row:
+
+| Rows | `fldCountryCode` | `fldISOCode` |
+| --- | --- | --- |
+| ISO 3166-1 | `DE` | `DE` |
+| Kosovo, not in ISO 3166 | `XK`, in common use | empty |
+| Seven historical countries, such as the GDR | four letters of ISO 3166-3, `DDDE` | empty |
+| Supranational | `SNAT`, a code of FiMaLib | empty |
+
+`fldCountryCode3` has the code with three letters (`DEU`, `XKX`). `fldExistsFrom` is only filled for historical countries, `fkSuccessorID` only if there is one successor.
+
+**Supranational issuers** such as the EIB or the World Bank are rows in `tblLegalEntities` with `fldEntityKind` `supranational`. Their `fkCountryID` is the entry `SNAT` and not the country of their head office, so that they form a group of their own in every breakdown by country. FiMaLib does not ship any issuers of this kind. `SNAT` is in no continent and no region.
+
+**Groups** are in `tblCountryGroups`, their members with periods of validity in `tblCountryGroupMembers`. A country can be in any number of groups. FiMaLib ships:
+
+- **Continents and regions** of UN M49, such as `EUROPE` and `WESTERN_EUROPE`. A country is in exactly one continent and at most one region. In M49, Cyprus and Turkey are in Asia, and Russia is in Europe. Mexico is in `CENTRAL_AMERICA`.
+- **`EU`, `EURO_AREA` and `G7`** with all changes until December 2026. They only list the member states. Territories with a code of their own, such as French Guiana, are not listed, even if they are part of the EU.
+
+The members of a group on a day:
+
+    SELECT c.fldCountryCode FROM fimalib_static.tblCountryGroupMembers m
+    JOIN fimalib_static.tblCountryGroups g ON g.pkfkInstrumentID = m.pkfkGroupID
+    JOIN fimalib_static.tblCountries c ON c.pkfkInstrumentID = m.pkfkCountryID
+    WHERE g.fldGroupCode = 'EU' AND m.pkStartDate <= '2020-02-01' AND (m.fldEndDate IS NULL OR m.fldEndDate >= '2020-02-01');
+
+A group of your own:
+
+    INSERT INTO fimalib_static.tblInstruments (fkInstrumentTypeID, fldDescription, fldOrigin, fldStatus) VALUES (4, 'Benelux', 'local', 'active');
+    SET @group = LAST_INSERT_ID();
+    INSERT INTO fimalib_static.tblCountryGroups (pkfkInstrumentID, fldGroupCode, fldGroupKind) VALUES (@group, 'BENELUX', 'custom');
+    INSERT INTO fimalib_static.tblCountryGroupMembers (pkfkGroupID, pkfkCountryID, pkStartDate)
+    SELECT @group, pkfkInstrumentID, '1000-01-01' FROM fimalib_static.tblCountries WHERE fldCountryCode IN ('BE', 'NL', 'LU');
+
+If a country leaves a group, set `fldEndDate` to its last day. If it comes back, add a row. The database does not check that the periods of a country in a group do not overlap.
 
 ## Conventions of swaps
 

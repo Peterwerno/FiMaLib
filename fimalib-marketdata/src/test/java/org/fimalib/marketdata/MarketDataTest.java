@@ -89,7 +89,8 @@ public class MarketDataTest {
                 "The test server already has a FiMaLib database");
         installed = true;
         for (String name : List.of("db/schema-1.0.0", "db/schema-1.1.0", "db/schema-1.2.0", "db/schema-1.3.0",
-                "db/schema-1.4.0", "db/schema-1.5.0", "marketdata/sample", "db/schema-1.6.0", "db/schema-1.7.0", "db/schema-1.8.0")) {
+                "db/schema-1.4.0", "db/schema-1.5.0", "marketdata/sample", "db/schema-1.6.0", "db/schema-1.7.0", "db/schema-1.8.0",
+                "db/schema-1.9.0")) {
             try (InputStream in = MarketDataTest.class.getResourceAsStream("/org/fimalib/" + name + ".sql")) {
                 String script = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("(?m)^--.*$", "");
                 for (String sql : script.split(";\\s*(\\n|$)")) {
@@ -296,6 +297,20 @@ public class MarketDataTest {
     }
 
     /** The callable bond is missing, because it cannot be valued. */
+    @Test
+    public void testFindSupranationalBonds() throws SQLException {
+        String issuer = "UPDATE fimalib_static.tblLegalEntities SET fkCountryID = "
+                + "(SELECT pkfkInstrumentID FROM fimalib_static.tblCountries WHERE fldCountryCode = '%s') WHERE pkfkInstrumentID = 3";
+        assertEquals(List.of(), bonds(1, "2026-12-21", "country='`SNAT`'"));
+        execute(issuer.formatted("SNAT"));
+        try {
+            assertEquals(List.of(11L, 13L, 14L, 10L), bonds(1, "2026-12-21", "country='`SNAT`'"));
+            assertEquals(List.of(), bonds(1, "2026-12-21", "country='`DE`'"));
+        } finally {
+            execute(issuer.formatted("DE"));
+        }
+    }
+
     @Test
     public void testFindBonds() {
         assertEquals(List.of(11L, 13L, 14L, 10L), bonds(1, "2026-12-21", ""));

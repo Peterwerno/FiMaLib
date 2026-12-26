@@ -314,7 +314,7 @@ final class MarketData implements AutoCloseable {
                   AND (? IS NULL OR c.fldISOCode = ?) AND (? IS NULL OR d.fldSourceName = ?)
                   AND (? IS NULL OR EXISTS (SELECT 1 FROM fimalib_static.tblLegalEntities e
                       JOIN fimalib_static.tblCountries k ON k.pkfkInstrumentID = e.fkCountryID
-                      WHERE e.pkfkInstrumentID = b.fkIssuerID AND k.fldISOCode = ?))
+                      WHERE e.pkfkInstrumentID = b.fkIssuerID AND k.fldCountryCode = ?))
                 GROUP BY b.pkfkInstrumentID, b.pkfkDataSourceID
                 HAVING count(*) = 1 AND min(p.fldRateKind IN ('fixed', 'zero')) = 1
                 ORDER BY min(l.fldEndDate), b.pkfkInstrumentID""", row -> new BondKey(row.getLong(1), row.getLong(2)),

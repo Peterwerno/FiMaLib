@@ -36,6 +36,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.fimalib.calc.cal.daycount.D30_360_ISDA;
@@ -106,6 +107,8 @@ class SchemaTest {
         run("roles-1.7.0.sql");
         run("schema-1.8.0.sql");
         run("sample-conventions.sql");
+        run("schema-1.9.0.sql");
+        run("roles-1.9.0.sql");
     }
 
     /** Older imports put the first payment from the Bundesbank into the leg of the Finanzagentur. */
@@ -143,7 +146,7 @@ class SchemaTest {
 
     @Test
     void versionIsRecordedForEachDatabase() throws SQLException {
-        assertEquals("data 1.2.0, raw 1.0.0, static 1.8.0, user 1.0.0", query("""
+        assertEquals("data 1.2.0, raw 1.0.0, static 1.9.0, user 1.0.0", query("""
                 SELECT group_concat(concat(pkSchemaName, ' ', fldMajorVersion, '.', fldMinorVersion, '.', fldRelease)
                     ORDER BY pkSchemaName SEPARATOR ', ')
                 FROM fimalib_static.tblVersions"""));
@@ -160,6 +163,7 @@ class SchemaTest {
         assertThrows(SQLException.class, () -> run("schema-1.6.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.7.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.8.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.9.0.sql"));
         assertEquals("4", query("SELECT count(*) FROM fimalib_static.tblVersions"));
     }
 
@@ -254,6 +258,87 @@ class SchemaTest {
                 LEFT JOIN mysql.tables_priv p ON p.Db = t.table_schema AND p.Table_name = t.table_name
                     AND p.User = 'fimalib_app'
                 WHERE t.table_schema LIKE 'fimalib%' AND p.User IS NULL"""));
+    }
+
+    // ---- Countries ----
+
+    @Test
+    void allCountriesAreThereOnce() throws SQLException {
+        assertEquals("249 249 249", query("SELECT concat_ws(' ', count(*), count(DISTINCT fldISOCode), "
+                + "count(DISTINCT fldISONumeric)) FROM fimalib_static.tblCountries WHERE fldISOCode IS NOT NULL"));
+        assertEquals("0", query("SELECT count(*) FROM fimalib_static.tblCountries "
+                + "WHERE fldCountryCode IS NULL OR fldCountryCode <> ifnull(fldISOCode, fldCountryCode)"));
+        assertEquals("0", query("""
+                SELECT count(*) FROM (SELECT 1 FROM fimalib_static.tblInstruments WHERE fkInstrumentTypeID IN (2, 4)
+                    GROUP BY fldDescription HAVING count(*) > 1) d"""));
+    }
+
+    /** Germany is in the sample data, so the upgrade must not create it again or rename it. */
+    @Test
+    void existingCountryKeepsItsNumberAndName() throws SQLException {
+        assertEquals("1 Deutschland DEU 276 country", query("""
+                SELECT concat_ws(' ', c.pkfkInstrumentID, i.fldDescription, c.fldCountryCode3, c.fldISONumeric, c.fldCountryKind)
+                FROM fimalib_static.tblCountries c
+                JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = c.pkfkInstrumentID
+                WHERE c.fldCountryCode = 'DE'"""));
+    }
+
+    /** The import looks for this UUID, see ReferenceData. */
+    @Test
+    void newCountriesHaveTheUuidOfTheImport() throws SQLException {
+        assertEquals(UUID.nameUUIDFromBytes("https://fimalib.org/country/US".getBytes(StandardCharsets.UTF_8)).toString(),
+                query("""
+                SELECT i.fldUUID FROM fimalib_static.tblCountries c
+                JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = c.pkfkInstrumentID
+                WHERE c.fldCountryCode = 'US'"""));
+    }
+
+    @Test
+    void historicalCountriesHaveSuccessors() throws SQLException {
+        assertEquals("CSXX RS", query("""
+                SELECT concat_ws(' ', s.fldCountryCode, t.fldCountryCode) FROM fimalib_static.tblCountries c
+                JOIN fimalib_static.tblCountries s ON s.pkfkInstrumentID = c.fkSuccessorID
+                JOIN fimalib_static.tblCountries t ON t.pkfkInstrumentID = s.fkSuccessorID
+                WHERE c.fldCountryCode = 'YUCS'"""));
+    }
+
+    @Test
+    void membersOfGroupsChangeOverTime() throws SQLException {
+        assertEquals("6", members("EU", "1958-01-01"));
+        assertEquals("28", members("EU", "2020-01-31"));
+        assertEquals("27", members("EU", "2020-02-01"));
+        assertEquals("11", members("EURO_AREA", "1999-01-01"));
+        assertEquals("21", members("EURO_AREA", "2026-01-01"));
+        assertEquals("7", members("G7", "2026-01-01"));
+    }
+
+    private static String members(String group, String date) throws SQLException {
+        return query("""
+                SELECT count(*) FROM fimalib_static.tblCountryGroupMembers m
+                JOIN fimalib_static.tblCountryGroups g ON g.pkfkInstrumentID = m.pkfkGroupID
+                WHERE g.fldGroupCode = '%s' AND m.pkStartDate <= '%s'
+                  AND (m.fldEndDate IS NULL OR m.fldEndDate >= '%s')""".formatted(group, date, date));
+    }
+
+    /** Otherwise a breakdown by continent would count something twice or not at all. */
+    @Test
+    void everyCountryIsInOneContinentAndAtMostOneRegion() throws SQLException {
+        String differences = """
+                SELECT count(*) FROM (SELECT c.fldCountryCode FROM fimalib_static.tblCountries c
+                    LEFT JOIN (fimalib_static.tblCountryGroupMembers m
+                        JOIN fimalib_static.tblCountryGroups g ON g.pkfkInstrumentID = m.pkfkGroupID AND g.fldGroupKind = '%s')
+                      ON m.pkfkCountryID = c.pkfkInstrumentID
+                    WHERE c.fldCountryKind = 'country'
+                    GROUP BY c.fldCountryCode HAVING count(m.pkfkCountryID) %s) d""";
+        assertEquals("0", query(differences.formatted("continent", "<> 1")));
+        assertEquals("0", query(differences.formatted("region", "> 1")));
+    }
+
+    @Test
+    void supranationalIsNoCountry() throws SQLException {
+        assertEquals("SNAT", query("""
+                SELECT fldCountryCode FROM fimalib_static.tblCountries
+                WHERE fldCountryKind = 'supranational' AND fldISOCode IS NULL"""));
     }
 
     // ---- Bonds and swaps ----
