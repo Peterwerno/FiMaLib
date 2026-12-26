@@ -14,6 +14,7 @@ Imports German and US government bonds, yield curves and economic indicators of 
 | `ecb-curves [date]` | ECB | Zero curves of euro area governments, AAA and all ratings, daily since 2004-09-06 |
 | `us-curve [date]` | US Treasury | Par curve, daily since 1990. Always whole years |
 | `indicators` | World Bank | [GDP, inflation and 35 other indicators](#economic-indicators) of all countries, yearly since 1960 |
+| `eurostat` | Eurostat | [Government debt, deficit and monthly inflation](#debt-and-inflation-in-europe) of European countries |
 | `shares <file>` | Own file | List, prices, or dividends and splits of [shares, indices and futures](#own-share-data) |
 
 ## Usage
@@ -30,6 +31,8 @@ First import, in this order: `bunds`, `bunds-history`, `bund-auctions-history`, 
 The curves do not depend on the other imports. For the whole history use `bund-curve 1997-08-07`, `ecb-curves 2004-09-06` and `us-curve 1990-01-01`, after that all three daily without a date.
 
 The indicators need schema 1.10.0 and do not depend on the other imports either. The World Bank updates them a few times a year, so once a month is enough. Every import stores all files again as raw data, because each file of the World Bank is different, even if no value has changed.
+
+`eurostat` needs schema 1.11.0. Once a month is enough: consumer prices are published around the middle of the month, quarterly debt in January, April, July and October, yearly debt in April and October.
 
 All commands except `us-auctions` and `shares` accept a file or an address instead of the default. `bund-prices` also reads the monthly files of the Bundesbank ("Kurse und Renditen börsennotierter Bundeswertpapiere"), which contain all days of a month.
 
@@ -89,6 +92,23 @@ Find the records that need attention:
 - **Revisions** become a new version. A value that the World Bank removes is withdrawn.
 - **Another indicator** needs a row in `tblIndicators` and its code in `WorldBankIndicators`. Check its licence first: `https://api.worldbank.org/v2/sources/2/series/<code>/metadata` names it.
 
+## Debt and inflation in Europe
+
+`eurostat` loads three files with the whole history:
+
+| Indicator | Frequency | Since | Dataset |
+| --- | --- | --- | --- |
+| `GOVERNMENT_DEBT` | yearly, quarterly | 1995 | `gov_10dd_edpt1`, `gov_10q_ggdebt` |
+| `GOVERNMENT_BALANCE` | yearly | 1995 | `gov_10dd_edpt1` |
+| `HICP_INFLATION`, `HICP` | monthly | 1997, 1996 | `prc_hicp_minr` |
+
+- **Debt and balance** are those of the general government according to the Maastricht criteria, as a share of GDP. They cover the 27 EU countries, quarterly debt also Norway. Yearly and quarterly debt are two series, so filter by `fldFrequency`.
+- **Inflation** is the change against the same month of the previous year. It covers the EU, Switzerland, Iceland, Norway, Albania, Georgia, Montenegro, North Macedonia, Serbia and Turkey. `INFLATION` of the World Bank is a yearly average of national indices and therefore differs.
+- **Groups:** Consumer prices of `EU` and `EURO_AREA` have the members of each period. Debt and balance have today's members for all years, because Eurostat does not publish them in any other way. If a country joins the euro, change the code `EA21` in `EurostatIndicators`.
+- **Countries** outside the EU, EFTA and the candidate countries are left out, because their data must not be used commercially. These are the United Kingdom, the United States and Kosovo.
+- **Status:** `fldStatus` is `provisional` or `estimated` if Eurostat has marked the value. If only the status changes, there is a new version with the same value. Other marks, such as a break in the series or a different definition, are only in the raw data.
+- **Before 2026** the consumer prices were calculated with an older classification. Eurostat has converted them.
+
 ## Own share data
 
 `shares` imports CSV files. The heading decides what a file contains, the columns can have any order. Import the list first.
@@ -124,6 +144,7 @@ The first import creates the sources and their licences. Check them before the d
 - **US Treasury, Finanzagentur:** Accessible for everybody, with the credit line in `tblLicences`. The Finanzagentur asks for a copy of publications that use its content.
 - **Curves:** Accessible for everybody, with the credit line. The Bundesbank permits storing and passing on for private and business use and the ECB free reuse, both only unaltered and with the source. The Treasury has no terms for its rates, but works of the US government have no copyright in the US.
 - **World Bank:** Accessible for everybody under CC BY 4.0, with the credit line and the original source in `tblIndicatorSources`. The World Bank states this licence for each of the 37 indicators (checked on 26 December 2026).
+- **Eurostat:** Accessible for everybody, also for commercial use, with the credit line (checked on 26 December 2026). Changes to the data have to be stated.
 - **Bundesbank prices:** Not accessible for anybody until an administrator adds a group to `tblLicenceGroups`. The prices are determined at the Frankfurt Stock Exchange. The Bundesbank should confirm that they may be published.
 - **ISIN and CUSIP:** Stored to recognise the securities, but without a licence, so FiMaLib must not show or export them. The raw data contains them too. Their use has to be clarified first.
 
@@ -134,5 +155,5 @@ The first import creates the sources and their licences. Check them before the d
 - Bonds have the first interest payment only if the source provides it. For German bonds with a long first coupon it is taken from the accrued interest in the prices of the Bundesbank, so `bund-prices` completes it and stores the Bundesbank as the source of this date.
 - The base value of the index is missing for German inflation linked bonds.
 - Own share prices have one source, `Own share data`, whoever they come from. Other parallel series of the same share (venues, closing times) cannot be imported yet.
-- Indicators are yearly only and have no forecasts. Taiwan has no values, because the World Bank does not publish any.
+- Indicators have no forecasts. Those of the World Bank are yearly only. Taiwan has no values, because the World Bank does not publish any.
 - Prices of US securities are auction prices only. The sources used here have no daily prices.

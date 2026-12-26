@@ -54,20 +54,21 @@ public final class Main {
         }
     }
 
-    private static final Map<String, Command> COMMANDS = Map.of(
-            "bunds", new Command(new BundList(), FINANZAGENTUR + "berichtswesen/einzelaufstellung_dt.xlsx"),
-            "bunds-history",
-            new Command(new BundList(), FINANZAGENTUR + "berichtswesen/einzelaufstellung_jahre_dt.xlsx"),
-            "bund-auctions",
-            new Command(new BundAuctions(), FINANZAGENTUR + "auktionen/emissionsergebnisse_aktuell_dt.xlsx"),
-            "bund-auctions-history",
-            new Command(new BundAuctions(), FINANZAGENTUR + "auktionen/emissionshistorie_dt.xlsx"),
-            "bund-prices", new Command(new BundPrices(), FINANZAGENTUR + "bundesbank/Rendite.pdf"),
-            "bund-curve", new Command(new BundCurve(), BundCurve::addresses, true),
-            "ecb-curves", new Command(new EcbCurves(), EcbCurves::addresses, true),
-            "us-curve", new Command(new TreasuryCurve(), TreasuryCurve::addresses, true),
-            "indicators", new Command(new WorldBankIndicators(), from -> WorldBankIndicators.addresses(), false),
-            "shares", new Command(new Shares(), from -> List.of(), false));
+    private static final Map<String, Command> COMMANDS = Map.ofEntries(
+            Map.entry("bunds", new Command(new BundList(), FINANZAGENTUR + "berichtswesen/einzelaufstellung_dt.xlsx")),
+            Map.entry("bunds-history",
+                    new Command(new BundList(), FINANZAGENTUR + "berichtswesen/einzelaufstellung_jahre_dt.xlsx")),
+            Map.entry("bund-auctions",
+                    new Command(new BundAuctions(), FINANZAGENTUR + "auktionen/emissionsergebnisse_aktuell_dt.xlsx")),
+            Map.entry("bund-auctions-history",
+                    new Command(new BundAuctions(), FINANZAGENTUR + "auktionen/emissionshistorie_dt.xlsx")),
+            Map.entry("bund-prices", new Command(new BundPrices(), FINANZAGENTUR + "bundesbank/Rendite.pdf")),
+            Map.entry("bund-curve", new Command(new BundCurve(), BundCurve::addresses, true)),
+            Map.entry("ecb-curves", new Command(new EcbCurves(), EcbCurves::addresses, true)),
+            Map.entry("us-curve", new Command(new TreasuryCurve(), TreasuryCurve::addresses, true)),
+            Map.entry("indicators", new Command(new WorldBankIndicators(), from -> WorldBankIndicators.addresses(), false)),
+            Map.entry("eurostat", new Command(new EurostatIndicators(), from -> EurostatIndicators.ADDRESSES, false)),
+            Map.entry("shares", new Command(new Shares(), from -> List.of(), false)));
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(30)).build();
@@ -91,6 +92,7 @@ public final class Main {
                       ecb-curves [date]      euro area zero curves of the ECB
                       us-curve [date]        US Treasury par curve, always whole years
                       indicators             GDP, inflation and other indicators of all countries, World Bank
+                      eurostat               government debt and monthly inflation of European countries
                       shares <file>          own list, prices or events of shares, indices and futures
                     Environment: FIMALIB_DB_URL, FIMALIB_DB_USER, FIMALIB_DB_PASSWORD, FIMALIB_ARCHIVE (optional)""");
             System.exit(2);

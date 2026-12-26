@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -495,6 +496,16 @@ class Store {
         return id;
     }
 
+    /** Returns the number of a country by its code with two letters. */
+    long findCountryByShortCode(String code) throws ConversionException, SQLException {
+        Long id = database.number("SELECT pkfkInstrumentID FROM fimalib_static.tblCountries WHERE fldCountryCode = ?",
+                code);
+        if (id == null) {
+            throw new ConversionException("Unknown country " + code);
+        }
+        return id;
+    }
+
     long findCountryGroup(String code) throws ConversionException, SQLException {
         Long id = database.number("SELECT pkfkInstrumentID FROM fimalib_static.tblCountryGroups WHERE fldGroupCode = ?",
                 code);
@@ -505,55 +516,76 @@ class Store {
     }
 
     /**
-     * Saves the yearly values of an indicator. A different value for a known year
-     * becomes a new version, a value that the source has removed is withdrawn.
+     * A value of an indicator.
+     *
+     * @param value the value, or null if there is none
+     * @param status provisional, estimated or final, see tblSeriesValues
+     */
+    record Observation(BigDecimal value, String status) {
+    }
+
+    /** Saves the yearly values of a source that does not tell which of them are provisional. */
+    boolean saveIndicator(Indicator indicator, long area, String key, Map<LocalDate, BigDecimal> values,
+            UUID rawRecord) throws ConversionException, SQLException {
+        Map<LocalDate, Observation> observations = new TreeMap<>();
+        values.forEach((date, value) -> observations.put(date, new Observation(value, "final")));
+        return saveIndicator(indicator, area, key, "yearly", observations, rawRecord);
+    }
+
+    /**
+     * Saves the values of an indicator. A different value or status for a known
+     * period becomes a new version, a value that the source has removed is
+     * withdrawn.
      *
      * @param area number of the country or country group
      * @param key key of the series at the source
-     * @param values the values by the last day of the year, null if there is none
+     * @param frequency yearly, quarterly or monthly
+     * @param values the values by the last day of the period
      * @return true if something was written
      */
-    boolean saveIndicator(Indicator indicator, long area, String key, Map<LocalDate, BigDecimal> values,
-            UUID rawRecord) throws ConversionException, SQLException {
+    boolean saveIndicator(Indicator indicator, long area, String key, String frequency,
+            Map<LocalDate, Observation> values, UUID rawRecord) throws ConversionException, SQLException {
         Long id = database.number("SELECT pkSeriesID FROM fimalib_data.tblSeries WHERE fkIndicatorID = ? "
-                + "AND fkInstrumentID = ? AND fkDataSourceID = ? AND fldFrequency = 'yearly'",
-                indicator.id(), area, sourceId);
+                + "AND fkInstrumentID = ? AND fkDataSourceID = ? AND fldFrequency = ?",
+                indicator.id(), area, sourceId, frequency);
         Map<LocalDate, Map<String, Object>> latest = new HashMap<>();
         if (id != null) {
             // Later versions replace earlier ones.
-            for (Map<String, Object> row : database.rows("SELECT pkValueDate, pkVersion, fldValue "
+            for (Map<String, Object> row : database.rows("SELECT pkValueDate, pkVersion, fldValue, fldStatus "
                     + "FROM fimalib_data.tblSeriesValues WHERE pkSeriesID = ? ORDER BY pkValueDate, pkVersion", id)) {
                 latest.put(((Date)row.get("pkValueDate")).toLocalDate(), row);
             }
         }
         List<Map<String, ?>> rows = new ArrayList<>();
-        for (Map.Entry<LocalDate, BigDecimal> entry : values.entrySet()) {
+        for (Map.Entry<LocalDate, Observation> entry : values.entrySet()) {
             Map<String, Object> stored = latest.get(entry.getKey());
-            BigDecimal value = entry.getValue() == null ? null : round(entry.getValue());
-            if (same(value, stored == null ? null : (BigDecimal)stored.get("fldValue"))) {
+            BigDecimal value = entry.getValue().value() == null ? null : round(entry.getValue().value());
+            String status = value == null ? "withdrawn" : entry.getValue().status();
+            if (stored == null ? value == null
+                    : same(value, (BigDecimal)stored.get("fldValue")) && status.equals(stored.get("fldStatus"))) {
                 continue;
             }
             if (id == null) {
-                id = createIndicatorSeries(indicator, area, key);
+                id = createIndicatorSeries(indicator, area, key, frequency);
             }
             rows.add(Row.of("pkSeriesID", id).with("pkValueDate", entry.getKey())
                     .with("pkVersion", stored == null ? 1 : ((Number)stored.get("pkVersion")).intValue() + 1)
                     .with("fldValue", value).with("fldRecorded", Import.now())
-                    .with("fldStatus", value == null ? "withdrawn" : "final")
+                    .with("fldStatus", status)
                     .with("fkRawRecordID", rawRecord).with("fkRunID", runId));
         }
         database.insertAll("fimalib_data.tblSeriesValues", rows);
         return !rows.isEmpty();
     }
 
-    private long createIndicatorSeries(Indicator indicator, long area, String key)
+    private long createIndicatorSeries(Indicator indicator, long area, String key, String frequency)
             throws ConversionException, SQLException {
         Map<String, Object> row = database.row(
                 "SELECT fldDescription FROM fimalib_static.tblInstruments WHERE pkInstrumentID = ?", area);
         return database.insert("fimalib_data.tblSeries", Row.of("fkInstrumentID", area)
                 .with("fldSeriesName", indicator.name() + ", " + row.get("fldDescription"))
                 .with("fkDataSourceID", sourceId).with("fldMeasure", "indicator").with("fkIndicatorID", indicator.id())
-                .with("fldFrequency", "yearly").with("fldUnit", indicator.unit())
+                .with("fldFrequency", frequency).with("fldUnit", indicator.unit())
                 .with("fkCurrencyID", indicator.currency() == null ? null : references.currency(indicator.currency()))
                 .with("fldSourceKey", key));
     }
