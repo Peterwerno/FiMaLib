@@ -30,8 +30,11 @@ import org.fimalib.instrument.RateMarket;
 import org.fimalib.instrument.SwapRule;
 import org.fimalib.instrument.Swaption;
 import org.fimalib.instrument.option.ExerciseStyle;
+import org.fimalib.instrument.option.FutureMarket;
+import org.fimalib.instrument.option.FutureOption;
 import org.fimalib.instrument.option.OptionType;
 import org.fimalib.instrument.option.OptionValuation;
+import org.fimalib.instrument.option.PremiumStyle;
 import org.fimalib.instrument.option.ShareMarket;
 import org.fimalib.instrument.option.ShareOption;
 import org.fimalib.instrument.option.Volatility;
@@ -45,9 +48,9 @@ import org.fimalib.script.Type;
 import org.fimalib.script.Variable;
 
 /**
- * Translates the commands for options: optionValue, capValue and swaptionValue
- * with the Greeks, and optionVolatility, capVolatility and swaptionVolatility
- * for the volatility of a price.
+ * Translates the commands for options: optionValue, futureOptionValue, capValue
+ * and swaptionValue with the Greeks, and optionVolatility, futureOptionVolatility,
+ * capVolatility and swaptionVolatility for the volatility of a price.
  * 
  * @author Peter Werno
  */
@@ -91,9 +94,8 @@ final class OptionCommands {
         Output greeks = toVolatility ? null : greeks(element, compiler);
 
         return this.commands.command(element, (frame, data) -> {
-            ExerciseStyle exercise = choose("style", MarketDataCompiler.string(style, frame),
-                    Map.of("european", ExerciseStyle.EUROPEAN, "american", ExerciseStyle.AMERICAN));
-            OptionType right = choose("type", MarketDataCompiler.string(type, frame), Map.of("call", OptionType.CALL, "put", OptionType.PUT));
+            ExerciseStyle exercise = exerciseStyle(style, frame);
+            OptionType right = callOrPut(type, frame);
             Map<LocalDate, Double> expected = dividends == null ? Map.of() : dividends(dividendDates.list(frame), dividends.list(frame));
             if (exercise == ExerciseStyle.AMERICAN) {
                 frame.charge(AMERICAN_COST * (toVolatility ? SEARCH_VALUATIONS : 6L));
@@ -105,6 +107,55 @@ final class OptionCommands {
                 ShareOption option = new ShareOption(right, exercise, strike.number(frame), MarketDataCompiler.date(expiry, frame));
                 ShareMarket market = new ShareMarket(spot.number(frame), found.toZeroCurve(data.getTradeDate()),
                         dividendYield == null ? 0 : dividendYield.number(frame), expected);
+                if (toVolatility) {
+                    into.store(frame, option.getImpliedVolatility(market, given.number(frame)));
+                }
+                else {
+                    OptionValuation valuation = option.getValue(market, given.number(frame));
+                    into.store(frame, valuation.value());
+                    greeks.store(frame, valuation);
+                }
+                return null;
+            });
+        });
+    }
+
+    /**
+     * Compiles futureOptionValue and futureOptionVolatility.
+     * 
+     * @param toVolatility true for the volatility of a price
+     */
+    Statement futureOption(ScriptElement element, ScriptCompiler compiler, boolean toVolatility) {
+        Expression type = compiler.formula(element, "type", Type.STRING);
+        Expression style = compiler.formula(element, "style", Type.STRING);
+        Expression premium = compiler.formula(element, "premium", Type.STRING);
+        Expression futurePrice = compiler.formula(element, "futurePrice", Type.DOUBLE);
+        Expression strike = compiler.formula(element, "strike", Type.DOUBLE);
+        Expression expiry = compiler.formula(element, "expiry", Type.DATE);
+        Expression given = compiler.formula(element, toVolatility ? "price" : "volatility", Type.DOUBLE);
+        boolean hasCurve = element.getAttribute("curve") != null;
+        Function<Frame, CurveFilter> curve = this.commands.curveFilter(element, compiler, "curve", "curveSource", "curveQuality", "curveMaxAge");
+        Variable into = compiler.target(element, "into", Type.DOUBLE);
+        Output greeks = toVolatility ? null : greeks(element, compiler);
+
+        return this.commands.command(element, (frame, data) -> {
+            ExerciseStyle exercise = exerciseStyle(style, frame);
+            OptionType right = callOrPut(type, frame);
+            PremiumStyle payment = choose("premium", MarketDataCompiler.string(premium, frame),
+                    Map.of("margined", PremiumStyle.MARGINED, "upfront", PremiumStyle.UPFRONT));
+            if ((payment == PremiumStyle.UPFRONT) != hasCurve) {
+                throw new ScriptException(hasCurve ? "An option with a margined premium has no curve" : "An option with a premium paid upfront needs a curve");
+            }
+            if (hasCurve && exercise == ExerciseStyle.AMERICAN) {
+                frame.charge(AMERICAN_COST * (toVolatility ? SEARCH_VALUATIONS : 6L));
+                frame.flush();
+            }
+
+            CurveData found = hasCurve ? data.readCurve(curve.apply(frame)) : null;
+            SwapCommands.calculate(() -> {
+                FutureOption option = new FutureOption(right, exercise, payment, strike.number(frame), MarketDataCompiler.date(expiry, frame));
+                FutureMarket market = new FutureMarket(futurePrice.number(frame), data.getTradeDate(),
+                        found == null ? null : found.toZeroCurve(data.getTradeDate()));
                 if (toVolatility) {
                     into.store(frame, option.getImpliedVolatility(market, given.number(frame)));
                 }
@@ -242,6 +293,15 @@ final class OptionCommands {
         for (int i = 0; i < dates.size(); i++) dividends.merge((LocalDate) dates.get(i), SwapCommands.number(amounts.get(i)), Double::sum);
 
         return dividends;
+    }
+
+    private static ExerciseStyle exerciseStyle(Expression style, Frame frame) {
+        return choose("style", MarketDataCompiler.string(style, frame),
+                Map.of("european", ExerciseStyle.EUROPEAN, "american", ExerciseStyle.AMERICAN));
+    }
+
+    private static OptionType callOrPut(Expression type, Frame frame) {
+        return choose("type", MarketDataCompiler.string(type, frame), Map.of("call", OptionType.CALL, "put", OptionType.PUT));
     }
 
     private static <T> T choose(String attribute, String name, Map<String, T> values) {

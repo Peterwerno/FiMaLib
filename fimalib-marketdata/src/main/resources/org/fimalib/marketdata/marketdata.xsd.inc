@@ -429,6 +429,45 @@
     </xs:complexType>
   </xs:element>
 
+  <xs:element name="futureOptionValue" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="type" type="formula" use="required"/>
+      <xs:attribute name="style" type="formula" use="required"/>
+      <xs:attribute name="premium" type="formula" use="required"/>
+      <xs:attribute name="futurePrice" type="formula" use="required"/>
+      <xs:attribute name="strike" type="formula" use="required"/>
+      <xs:attribute name="expiry" type="formula" use="required"/>
+      <xs:attribute name="volatility" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="curve" type="formula"/>
+      <xs:attribute name="curveSource" type="formula"/>
+      <xs:attribute name="curveQuality" type="formula"/>
+      <xs:attribute name="curveMaxAge" type="formula"/>
+      <xs:attribute name="delta" type="name"/>
+      <xs:attribute name="gamma" type="name"/>
+      <xs:attribute name="vega" type="name"/>
+      <xs:attribute name="theta" type="name"/>
+      <xs:attribute name="rho" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="futureOptionVolatility" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="type" type="formula" use="required"/>
+      <xs:attribute name="style" type="formula" use="required"/>
+      <xs:attribute name="premium" type="formula" use="required"/>
+      <xs:attribute name="futurePrice" type="formula" use="required"/>
+      <xs:attribute name="strike" type="formula" use="required"/>
+      <xs:attribute name="expiry" type="formula" use="required"/>
+      <xs:attribute name="price" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="curve" type="formula"/>
+      <xs:attribute name="curveSource" type="formula"/>
+      <xs:attribute name="curveQuality" type="formula"/>
+      <xs:attribute name="curveMaxAge" type="formula"/>
+    </xs:complexType>
+  </xs:element>
+
   <xs:element name="capValue" substitutionGroup="statement">
     <xs:complexType>
       <xs:attribute name="convention" type="formula" use="required"/>

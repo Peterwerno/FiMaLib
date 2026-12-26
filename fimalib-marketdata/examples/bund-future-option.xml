@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Derives the volatility from the price of an option on the Euro-Bund future and
+  calculates its Greeks. At Eurex, these options are American and their premium is
+  margined every day like the future, so that no interest rate is needed.
+  The prices in this example are INVENTED, because there is no free source for them.
+  Needs no import.
+-->
+<script xmlns="https://fimalib.org/ns/script/2" name="Option on the Euro-Bund future">
+  <variable name="tradeDate" type="date" value="date('2026-12-23')" input="true"/>
+  <variable name="expiry" type="date" value="date('2027-02-19')" input="true"/>
+  <variable name="type" type="string" value="'call'" input="true"/>
+  <variable name="futurePrice" type="double" value="128.5" input="true"/>
+  <variable name="strike" type="double" value="129.0" input="true"/>
+  <variable name="optionPrice" type="double" value="1.02" input="true"/>
+  <!-- One point of the price of the Euro-Bund future is worth 1,000 euros -->
+  <variable name="pointValue" type="double" value="1000.0" input="true"/>
+
+  <variable name="volatility" type="double" value="0"/>
+  <variable name="value" type="double" value="0"/>
+  <variable name="delta" type="double" value="0"/>
+  <variable name="gamma" type="double" value="0"/>
+  <variable name="vega" type="double" value="0"/>
+  <variable name="theta" type="double" value="0"/>
+
+  <marketdata tradeDate="tradeDate">
+    <futureOptionVolatility type="type" style="'american'" premium="'margined'" futurePrice="futurePrice" strike="strike"
+                            expiry="expiry" price="optionPrice" into="volatility"/>
+    <futureOptionValue type="type" style="'american'" premium="'margined'" futurePrice="futurePrice" strike="strike"
+                       expiry="expiry" volatility="volatility" into="value" delta="delta" gamma="gamma" vega="vega" theta="theta"/>
+  </marketdata>
+
+  <out name="impliedVolatility" value="round(volatility * 1e5) / 1e3"/>
+  <out name="delta" value="round(delta * 1e4) / 1e4"/>
+  <out name="gamma" value="round(gamma * 1e4) / 1e4"/>
+  <!-- In euros for one contract: for one percentage point of volatility and for one day -->
+  <out name="vegaPerContract" value="round(vega / 100 * pointValue * 100) / 100"/>
+  <out name="thetaPerContract" value="round(theta * pointValue * 100) / 100"/>
+</script>

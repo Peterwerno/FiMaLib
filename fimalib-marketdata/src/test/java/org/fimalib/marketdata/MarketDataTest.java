@@ -727,6 +727,38 @@ public class MarketDataTest {
     }
 
     @Test
+    public void testFutureOptions() throws Exception {
+        String option = " type='`call`' style='`american`' premium='`%s`' futurePrice='128.5' strike='129' expiry='date(`2027-12-23`)' %s ";
+        String value = "<futureOptionValue" + option + "volatility='0.06' into='x' delta='y'/>";
+        ForwardOption expected = ForwardOption.calculate(OptionType.CALL, 128.5, 129, 1, Volatility.lognormal(0.06));
+        assertValues(expected.value(), EPSILON, expected.delta(), EPSILON, swaps(value.formatted("margined", "")));
+
+        // Discounted, but not as much as a European option
+        double upfront = (double) swaps(value.formatted("upfront", "curve='estr'")).get(0);
+        double factor = (double) swaps("<discountFactor of='estr' to='date(`2027-12-23`)' into='x'/>").get(0);
+        assertTrue(upfront < expected.value() && upfront > factor * expected.value());
+        for (String[] terms : new String[][] {{"margined", ""}, {"upfront", "curve='estr'"}}) {
+            assertEquals(0.06, (double) swaps(value.formatted((Object[]) terms)
+                    + "<futureOptionVolatility" + option.formatted((Object[]) terms) + "price='x' into='y'/>").get(1), 1e-8);
+        }
+
+        assertFails("needs a curve", () -> swaps(value.formatted("upfront", "")));
+        assertFails("has no curve", () -> swaps(value.formatted("margined", "curve='estr'")));
+        assertFails("premium must be margined or upfront, but is late", () -> swaps(value.formatted("late", "")));
+    }
+
+    @Test
+    public void testFutureOptionExample() throws IOException {
+        Map<String, Object> values = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                .compile(Files.readAllBytes(Path.of("examples/bund-future-option.xml"))).run().values();
+        // d1 and the density of the normal distribution, calculated separately
+        assertEquals(6.126, (double) values.get("impliedVolatility"), 1e-9);
+        assertEquals(0.4416, (double) values.get("delta"), 1e-9);
+        assertEquals(202.16, (double) values.get("vegaPerContract"), 0.011);
+        assertEquals(-10.72, (double) values.get("thetaPerContract"), 0.011);
+    }
+
+    @Test
     public void testRateOptions() {
         String swaption = " convention='`EUR_EURIBOR_6M`' expiry='date(`2027-12-23`)' term='5' strike='%s' notional='1e7' payFixed='%s' "
                 + "volatilityType='`normal`'" + BOTH_CURVES;

@@ -7,7 +7,7 @@ Financial Mathematics Library – the open source financial maths library and ma
 | Module | Contents |
 | --- | --- |
 | `fimalib-calc` | Numbers, matrices, formula parser, calendars and holiday rules, daycount conventions |
-| `fimalib-instrument` | Yield curves (linear, cubic splines, Svensson) and valuation of fixed rate bonds and bills with a yield or a zero curve, forward rates, swaps, FRAs and floating rate notes with separate curves for discounting and forward rates, bond futures, options on shares, caps, floors and swaptions with their Greeks, market conventions, volatility, correlation, beta and alpha of shares |
+| `fimalib-instrument` | Yield curves (linear, cubic splines, Svensson) and valuation of fixed rate bonds and bills with a yield or a zero curve, forward rates, swaps, FRAs and floating rate notes with separate curves for discounting and forward rates, bond futures, options on shares and futures, caps, floors and swaptions with their Greeks, market conventions, volatility, correlation, beta and alpha of shares |
 | `fimalib-script` | [XML based script language](fimalib-script/README.md) with formulas, lists, loops, procedures and error handling |
 | `fimalib-simulation` | Monte Carlo simulation as a building block of the script language |
 | `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB, reading bonds and swaps with their market conventions |
@@ -141,6 +141,14 @@ double delta = result.delta();
 double implied = put.getImpliedVolatility(share, 10.0);
 ```
 
+Options on futures differ in when the premium is paid. At Eurex, options on the Euro-Bund future are American and their premium is margined every day (`MARGINED`), so that no curve is needed. With `UPFRONT`, the premium is discounted:
+
+```java
+FutureOption call = new FutureOption(OptionType.CALL, ExerciseStyle.AMERICAN, PremiumStyle.MARGINED, 129.0, LocalDate.of(2027, 2, 19));
+FutureMarket future = new FutureMarket(128.5, tradeDate);
+double volatility = call.getImpliedVolatility(future, 1.02);
+```
+
 Caps, floors and swaptions use the same `RateMarket` as swaps. Their volatility always comes with its model, Black (`lognormal`, `shiftedLognormal`) or Bachelier (`normal`):
 
 ```java
@@ -168,7 +176,7 @@ Market conventions choose the settlement date and the yield formula from the tra
 
 - **Greeks** are for the holder. Delta, gamma, vega and rho are derivatives: divide vega and rho by 100 for one percentage point and by 10,000 for one basis point. Theta is the change of the value until the next calendar day, if rates develop as the forward rates. For caps, floors and swaptions, delta and gamma are for the forward rate and rho is for the discount curve only.
 - **Dividends** given as amounts are subtracted from the price of the share with their present value, and the volatility applies to the rest (escrowed dividends). Volatilities of other programs with another dividend model differ a little.
-- **Options agree with QuantLib 1.44.1:** European options, caps, floors and swaptions to within rounding, American options to within 0.0005 for a share price of 100, see `ShareOptionTest` and `RateOptionTest`. The rho of American options is less accurate, to within 0.1.
+- **Options agree with QuantLib 1.44.1:** European options, caps, floors and swaptions to within rounding, American options to within 0.0005 for a share price of 100, see `ShareOptionTest`, `FutureOptionTest` and `RateOptionTest`. The rho of American options is less accurate, to within 0.1.
 
 ## Known issues
 
@@ -177,7 +185,7 @@ Market conventions choose the settlement date and the yield formula from the tra
 - Not supported yet: swaps in two currencies, changing notionals, the floor at 0% of many floating rate notes, and overnight rates with a lookback or a lockout, as in many notes with SOFR or €STR.
 
 - Each option has one volatility. There are no volatility surfaces or smiles, and no source for volatilities.
-- Not supported yet: options on futures, caps and floors on overnight rates, Bermudan swaptions, swaptions settled with the par yield, and options in portfolios and in the database.
+- Not supported yet: caps and floors on overnight rates, Bermudan swaptions, swaptions settled with the par yield, and options in portfolios and in the database.
 
 ## License
 
