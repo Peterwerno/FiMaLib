@@ -86,4 +86,72 @@ public class ZeroCurve extends Curve {
 
         return this.compounding.getDiscountFactor(this.interpolateRate(date).getRate(), this.getTime(date));
     }
+
+    /**
+     * Returns the forward rate for a period with simple interest, as it is usual
+     * for money market rates and swaps.
+     * 
+     * @param start (LocalDate) the start of the period
+     * @param end (LocalDate) the end of the period
+     * @param convention (DaycountConvention) the convention of the rate. Act/Act
+     * ICMA is not possible as it needs a coupon period.
+     * @return the rate per year (double), e.g. 0.05 for 5%
+     * @throws CurveInterpolationException if there is no rate for a date
+     * @throws DaycountException if the start is before the date of the curve or
+     * after the end
+     */
+    public double getForwardRate(LocalDate start, LocalDate end, DaycountConvention convention) throws CurveInterpolationException, DaycountException {
+        checkPeriod(start, end);
+        return (this.getDiscountFactor(start) / this.getDiscountFactor(end) - 1.0) / convention.getFraction(start, end);
+    }
+
+    /**
+     * Returns the forward rate for a period as a zero rate, e.g. the rate for
+     * one year in five years. The time is measured as for the curve.
+     * 
+     * @param start (LocalDate) the start of the period
+     * @param end (LocalDate) the end of the period
+     * @param compounding (Compounding) the compounding of the rate
+     * @return the rate per year (double), e.g. 0.05 for 5%
+     * @throws CurveInterpolationException if there is no rate for a date
+     * @throws DaycountException if the start is before the date of the curve or
+     * after the end
+     */
+    public double getForwardRate(LocalDate start, LocalDate end, Compounding compounding) throws CurveInterpolationException, DaycountException {
+        checkPeriod(start, end);
+        return compounding.getRate(this.getDiscountFactor(end) / this.getDiscountFactor(start), this.getTime(end) - this.getTime(start));
+    }
+
+    private static void checkPeriod(LocalDate start, LocalDate end) throws DaycountException {
+        if(!start.isBefore(end)) throw new DaycountException("The start of a forward period must be before its end");
+    }
+
+    /**
+     * Returns the zero curve that this curve implies for a later date. Rates that
+     * develop as the forward rates today would result in this curve.
+     * 
+     * @param forwardDate (LocalDate) the date of the new curve
+     * @return the forward curve (ZeroCurve) with the same conventions
+     * @throws CurveInterpolationException if there is no rate for the date
+     * @throws DaycountException if the date is before the date of the curve
+     */
+    public ZeroCurve getForwardCurve(LocalDate forwardDate) throws CurveInterpolationException, DaycountException {
+        double startFactor = this.getDiscountFactor(forwardDate);
+
+        CurveInterpolator forwardInterpolator = new CurveInterpolator() {
+            @Override
+            public void initialize(LocalDate tradeDate, ArrayList<TermRate> pillars) {
+            }
+
+            @Override
+            public TermRate interpolate(LocalDate date) throws CurveInterpolationException, DaycountException {
+                double time = daycountConvention.getFraction(forwardDate, date);
+                if(!(time > 0.0)) throw new CurveInterpolationException("No forward rate from " + forwardDate + " to " + date);
+
+                return new TermRate(compounding.getRate(getDiscountFactor(date) / startFactor, time), forwardDate, date);
+            }
+        };
+
+        return new ZeroCurve(new ArrayList<>(), forwardDate, forwardInterpolator, this.daycountConvention, this.compounding);
+    }
 }

@@ -108,6 +108,30 @@ record CurveData(long sourceId, String name, String currency, String kind, Strin
         return compounding(target).getRate(compounding(this.compounding).getDiscountFactor(rate, term), term);
     }
 
+    /**
+     * Returns the forward rate, i.e. the zero rate for a term that starts in the
+     * future. If the curve has par rates, it is derived from them.
+     * 
+     * @param tradeDate the date from which the start counts
+     * @param start the years until the start, 0 for the zero rate
+     * @param term the term in years from the start
+     * @param target annual, semiannual or continuous, null for the compounding
+     * of the curve
+     */
+    double forwardRate(LocalDate tradeDate, double start, double term, String target) {
+        if (!(start >= 0) || Double.isInfinite(start)) {
+            throw new ScriptException("The start must not be less than 0 years, but is " + start);
+        }
+        checkTerm(term);
+        if (start == 0) return this.zeroRate(tradeDate, term, target);
+
+        Compounding own = compounding(this.compounding);
+        double end = start + term;
+        double startFactor = own.getDiscountFactor(this.zeroRate(tradeDate, start, null), start);
+        double endFactor = own.getDiscountFactor(this.zeroRate(tradeDate, end, null), end);
+        return (target == null ? own : compounding(target)).getRate(endFactor / startFactor, term);
+    }
+
     double discountFactor(LocalDate tradeDate, LocalDate date) {
         try {
             return this.toZeroCurve(tradeDate).getDiscountFactor(date);

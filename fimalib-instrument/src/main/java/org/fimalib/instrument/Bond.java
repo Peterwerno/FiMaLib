@@ -21,7 +21,6 @@ package org.fimalib.instrument;
 import java.time.LocalDate;
 import java.util.List;
 import org.fimalib.calc.cal.daycount.DaycountException;
-import org.fimalib.instrument.curve.Compounding;
 import org.fimalib.instrument.curve.CurveInterpolationException;
 
 /**
@@ -34,10 +33,6 @@ import org.fimalib.instrument.curve.CurveInterpolationException;
  * @author Peter Werno
  */
 public abstract class Bond extends Instrument {
-    /** The limits for the search of a spread */
-    private static final double MIN_SPREAD = -0.5;
-    private static final double MAX_SPREAD = 1000.0;
-
     /**
      * Returns the cash flows that a buyer receives after a settlement date, in
      * chronological order and per 100 units of nominal value.
@@ -168,7 +163,7 @@ public abstract class Bond extends Instrument {
      * @throws BondException if the settlement date or the spread is invalid
      */
     public double getDirtyPrice(LocalDate settlementDate, ZeroCurve curve, double spread) throws DaycountException, CurveInterpolationException, BondException {
-        return new CurveValuation(settlementDate, curve).calculate(spread);
+        return createCurveValuation(settlementDate, curve).calculate(spread);
     }
 
     /**
@@ -201,75 +196,13 @@ public abstract class Bond extends Instrument {
      * @throws BondException if there is no spread for this price
      */
     public double getZSpread(LocalDate settlementDate, ZeroCurve curve, double cleanPrice) throws DaycountException, CurveInterpolationException, BondException {
-        return new CurveValuation(settlementDate, curve).solveSpread(cleanPrice + getAccruedInterest(settlementDate));
+        return createCurveValuation(settlementDate, curve).solveSpread(cleanPrice + getAccruedInterest(settlementDate));
     }
 
-    /**
-     * The remaining cash flows with their zero rates and times. The first entry
-     * is the settlement date itself.
-     */
-    private class CurveValuation {
-        private final Compounding compounding;
-        private final double[] amounts;
-        private final double[] rates;
-        private final double[] times;
+    private CurveValuation createCurveValuation(LocalDate settlementDate, ZeroCurve curve) throws DaycountException, CurveInterpolationException, BondException {
+        // Also checks that the settlement date is within the bond's life
+        getAccruedInterest(settlementDate);
 
-        CurveValuation(LocalDate settlementDate, ZeroCurve curve) throws DaycountException, CurveInterpolationException, BondException {
-            // Also checks that the settlement date is within the bond's life
-            getAccruedInterest(settlementDate);
-
-            List<CashFlow> cashFlows = getCashFlows(settlementDate);
-            int size = cashFlows.size() + 1;
-
-            this.compounding = curve.getCompounding();
-            this.amounts = new double[size];
-            this.rates = new double[size];
-            this.times = new double[size];
-
-            for(int i=0; i<size; i++) {
-                LocalDate date = i == 0 ? settlementDate : cashFlows.get(i - 1).getCashFlowDate();
-
-                this.amounts[i] = i == 0 ? 0.0 : cashFlows.get(i - 1).getCashFlow();
-                this.times[i] = curve.getTime(date);
-                // On the date of the curve, the rate has no influence
-                this.rates[i] = this.times[i] == 0.0 ? 0.0 : curve.interpolateRate(date).getRate();
-            }
-        }
-
-        double calculate(double spread) throws BondException {
-            double presentValue = 0.0;
-
-            for(int i=1; i<this.amounts.length; i++) {
-                presentValue += this.amounts[i] * this.compounding.getDiscountFactor(this.rates[i] + spread, this.times[i]);
-            }
-
-            double price = presentValue / this.compounding.getDiscountFactor(this.rates[0] + spread, this.times[0]);
-            if(!Double.isFinite(price)) throw new BondException("Invalid spread: " + spread);
-
-            return price;
-        }
-
-        /**
-         * Solves for the spread by bisection, as the price falls with rising
-         * spread.
-         */
-        double solveSpread(double dirtyPrice) throws BondException {
-            double low = MIN_SPREAD;
-            double high = 1.0;
-
-            if(!(dirtyPrice > 0.0) || (calculate(low) < dirtyPrice)) throw new BondException("No spread for price " + dirtyPrice);
-            while(calculate(high) > dirtyPrice) {
-                high *= 2.0;
-                if(high > MAX_SPREAD) throw new BondException("No spread for price " + dirtyPrice);
-            }
-
-            while(true) {
-                double middle = (low + high) / 2.0;
-                if((middle <= low) || (middle >= high) || (high - low < 1e-15)) return middle;
-
-                if(calculate(middle) > dirtyPrice) low = middle;
-                else high = middle;
-            }
-        }
+        return new CurveValuation(settlementDate, curve, getCashFlows(settlementDate));
     }
 }

@@ -364,6 +364,25 @@ public class MarketDataTest {
     }
 
     @Test
+    public void testForwardRate() {
+        double two = curve("zeroRate of='20' term='2'");
+        double five = curve("zeroRate of='20' term='5'");
+        double forward = Math.pow(Math.pow(1 + five, 5) / Math.pow(1 + two, 2), 1.0 / 3) - 1;
+        assertEquals(forward, curve("forwardRate of='20' start='2' term='3'"), EPSILON);
+        assertEquals(Math.log(1 + forward), curve("forwardRate of='20' start='2' term='3' compounding='`continuous`'"), EPSILON);
+        assertEquals(two, curve("forwardRate of='20' start='0' term='2'"), EPSILON);
+        assertEquals(0.03, curve("forwardRate of='22' start='1.5' term='0.25'"), EPSILON);
+
+        // Par rates are converted to zero rates first
+        double first = 1 + curve("zeroRate of='21' term='1' compounding='`annual`'");
+        double second = 1 + curve("zeroRate of='21' term='2' compounding='`annual`'");
+        assertEquals(second * second / first - 1, curve("forwardRate of='21' start='1' term='1' compounding='`annual`'"), EPSILON);
+
+        assertFails("The start must not be less than 0", () -> curve("forwardRate of='20' start='-1' term='2'"));
+        assertFails("The term must be greater than 0", () -> curve("forwardRate of='20' start='1' term='0'"));
+    }
+
+    @Test
     public void testParRate() {
         assertEquals(0.03, curve("parRate of='21' term='1'"), EPSILON);
         assertEquals(0.035, curve("parRate of='21' term='2'"), EPSILON);
@@ -577,6 +596,22 @@ public class MarketDataTest {
 
         assertFails("Zero curve has no rates for 2026-12-20", () -> script.run(Map.of("tradeDate", LocalDate.of(2026, 12, 20),
                 "usCurveName", "Zero curve", "bundCurveName", "Zero curve")));
+    }
+
+    @Test
+    public void testForwardExample() throws IOException {
+        Map<String, Object> values = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                .compile(Files.readAllBytes(Path.of("examples/bund-forwards.xml")))
+                .run(Map.of("tradeDate", LocalDate.of(2026, 12, 21), "curveName", "Zero curve")).values();
+        List<?> zero = (List<?>) values.get("zeroUntilEnd");
+        List<?> forward = (List<?>) values.get("forward");
+        assertEquals(LongStream.rangeClosed(0, 14).boxed().toList(), values.get("startInYears"));
+        assertEquals(zero.get(0), forward.get(0));
+
+        // The forward rates compound to the zero rate
+        double growth = 1;
+        for (Object rate : forward) growth *= 1 + (double) rate / 100;
+        assertEquals((double) zero.get(14), 100 * (Math.pow(growth, 1.0 / 15) - 1), 1.1e-3);
     }
 
     // ---- Helpers ----
