@@ -19,17 +19,19 @@
 package org.fimalib.instrument.option;
 
 /**
- * The market data of a share option for each day from the valuation date until
+ * The market data of an option on a share or a future for each day from the valuation date until
  * the expiry.
  * 
- * @param spot the price of the share
- * @param dividendYield the continuous dividend yield
+ * @param spot the price of the share or the future
+ * @param future whether the underlying is a future, whose price is not expected
+ * to grow with the interest rates
+ * @param dividendYield the continuous dividend yield, 0 for a future
  * @param discountFactors the discount factor of each day
  * @param dividends the dividend of each day on which the share goes ex
  * 
  * @author Peter Werno
  */
-record ShareOptionInputs(double spot, double dividendYield, double[] discountFactors, double[] dividends) {
+record OptionInputs(double spot, boolean future, double dividendYield, double[] discountFactors, double[] dividends) {
     static final double DAYS_PER_YEAR = 365.0;
 
     int days() {
@@ -60,15 +62,31 @@ record ShareOptionInputs(double spot, double dividendYield, double[] discountFac
         return duration;
     }
 
+    /** Returns the discount factor for a time within a day. */
+    double getDiscountFactor(double day) {
+        int before = Math.min((int)day, this.days());
+        if(before == day) return this.discountFactors[before];
+
+        return this.discountFactors[before] * Math.pow(this.discountFactors[before + 1] / this.discountFactors[before], day - before);
+    }
+
+    /**
+     * Returns the present value of receiving the underlying on a day, as a part of
+     * its price without dividends.
+     */
+    double getYieldFactor(double day) {
+        return this.future ? this.getDiscountFactor(day) : Math.exp(-this.dividendYield * day / DAYS_PER_YEAR);
+    }
+
     double getForwardPrice() {
-        return this.getPriceWithoutDividends() * Math.exp(-this.dividendYield * this.getTime()) / this.discountFactors[this.days()];
+        return this.getPriceWithoutDividends() * this.getYieldFactor(this.days()) / this.discountFactors[this.days()];
     }
 
     /**
      * Returns the inputs of the next day. The rates follow the forward rates and
      * the price only changes by a dividend.
      */
-    ShareOptionInputs getNextDay() {
+    OptionInputs getNextDay() {
         double[] nextFactors = new double[this.days()];
         double[] nextDividends = new double[this.days()];
         for(int i=0; i<nextFactors.length; i++) {
@@ -76,14 +94,14 @@ record ShareOptionInputs(double spot, double dividendYield, double[] discountFac
             nextDividends[i] = this.dividends[i + 1];
         }
 
-        return new ShareOptionInputs(this.spot - this.dividends[1], this.dividendYield, nextFactors, nextDividends);
+        return new OptionInputs(this.spot - this.dividends[1], this.future, this.dividendYield, nextFactors, nextDividends);
     }
 
     /** Returns the inputs after a parallel shift of the zero rates. */
-    ShareOptionInputs shiftRates(double shift) {
+    OptionInputs shiftRates(double shift) {
         double[] shifted = this.discountFactors.clone();
         for(int i=0; i<shifted.length; i++) shifted[i] *= Math.exp(-shift * i / DAYS_PER_YEAR);
 
-        return new ShareOptionInputs(this.spot, this.dividendYield, shifted, this.dividends);
+        return new OptionInputs(this.spot, this.future, this.dividendYield, shifted, this.dividends);
     }
 }

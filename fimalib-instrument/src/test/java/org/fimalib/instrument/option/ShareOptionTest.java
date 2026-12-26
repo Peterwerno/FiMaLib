@@ -44,13 +44,13 @@ public class ShareOptionTest {
     private static final LocalDate EXPIRY = TODAY.plusDays(730);
     private static final Map<LocalDate, Double> DIVIDENDS = Map.of(TODAY.plusDays(100), 2.0, TODAY.plusDays(465), 2.5);
 
-    private static ZeroCurve curve(double first, double last) throws Exception {
+    static ZeroCurve curve(double first, double last) throws Exception {
         return new ZeroCurve(new ArrayList<>(List.of(new TermRate(first, TODAY, TODAY.plusDays(1)), new TermRate(last, TODAY, TODAY.plusDays(4000)))),
                 TODAY, new LinearCurveInterpolatorExtrapolator(new DAct_365(), LinearCurveInterpolatorExtrapolator.EXTRAPOLATE_CONSTANT),
                 new DAct_365(), Compounding.CONTINUOUS);
     }
 
-    private static void assertValuation(double[] expected, double[] tolerances, OptionValuation actual) {
+    static void assertValuation(double[] expected, double[] tolerances, OptionValuation actual) {
         double[] values = {actual.value(), actual.delta(), actual.gamma(), actual.vega(), actual.theta(), actual.rho()};
         String[] names = {"value", "delta", "gamma", "vega", "theta", "rho"};
         for(int i=0; i<values.length; i++) assertEquals(expected[i], values[i], tolerances[i], names[i]);

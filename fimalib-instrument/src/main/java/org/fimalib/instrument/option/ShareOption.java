@@ -43,14 +43,6 @@ import org.fimalib.instrument.curve.CurveInterpolationException;
  * @author Peter Werno
  */
 public class ShareOption extends Instrument {
-    /** The range in which a volatility is searched, from 0.01% to 10,000% */
-    private static final double MIN_VOLATILITY = 1e-4;
-    private static final double MAX_VOLATILITY = 100.0;
-
-    /** Changes of volatility and rates for the Greeks of American options */
-    private static final double RELATIVE_VOLATILITY_STEP = 0.01;
-    private static final double RATE_STEP = 5e-4;
-
     private final OptionType type;
     private final ExerciseStyle style;
     private final double strike;
@@ -102,14 +94,7 @@ public class ShareOption extends Instrument {
      * worth more than the share
      */
     public OptionValuation getValue(ShareMarket market, double volatility) throws DaycountException, CurveInterpolationException, ValuationException {
-        checkVolatility(volatility);
-        ShareOptionInputs inputs = this.getInputs(market);
-        if(inputs.days() == 0) {
-            ForwardOption payment = ForwardOption.calculate(this.type, market.spot(), this.strike, 0.0, Volatility.lognormal(volatility));
-            return new OptionValuation(payment.value(), payment.delta(), 0.0, 0.0, 0.0, 0.0);
-        }
-
-        return this.style == ExerciseStyle.EUROPEAN ? this.getEuropeanValue(inputs, volatility) : this.getAmericanValue(inputs, volatility);
+        return this.getModel().getValue(this.getInputs(market), volatility);
     }
 
     /**
@@ -125,17 +110,14 @@ public class ShareOption extends Instrument {
      * exercise
      */
     public double getImpliedVolatility(ShareMarket market, double price) throws DaycountException, CurveInterpolationException, ValuationException {
-        ShareOptionInputs inputs = this.getInputs(market);
-        if(inputs.days() == 0) throw new ValuationException("An option has no implied volatility on its expiry date");
-
-        return ImpliedVolatility.find(price, MIN_VOLATILITY, MAX_VOLATILITY, volatility -> this.getPrice(inputs, volatility, volatility));
+        return this.getModel().getImpliedVolatility(this.getInputs(market), price);
     }
 
-    private static void checkVolatility(double volatility) {
-        if(!(volatility > 0.0) || (volatility > MAX_VOLATILITY)) throw new IllegalArgumentException("Invalid volatility: " + volatility);
+    private OptionModel getModel() {
+        return new OptionModel(this.type, this.style, this.strike);
     }
 
-    private ShareOptionInputs getInputs(ShareMarket market) throws DaycountException, CurveInterpolationException, ValuationException {
+    private OptionInputs getInputs(ShareMarket market) throws DaycountException, CurveInterpolationException, ValuationException {
         LocalDate today = market.getValuationDate();
         if(this.expiry.isBefore(today)) throw new ValuationException("The option expired on " + this.expiry);
 
@@ -152,57 +134,8 @@ public class ShareOption extends Instrument {
             }
         }
 
-        ShareOptionInputs inputs = new ShareOptionInputs(market.spot(), market.dividendYield(), factors, dividends);
+        OptionInputs inputs = new OptionInputs(market.spot(), false, market.dividendYield(), factors, dividends);
         if(!(inputs.getPriceWithoutDividends() > 0.0)) throw new ValuationException("The dividends until " + this.expiry + " are worth more than the share");
         return inputs;
-    }
-
-    private OptionValuation getEuropeanValue(ShareOptionInputs inputs, double volatility) throws ValuationException {
-        ForwardOption option = this.getForwardOption(inputs, volatility);
-        double factor = inputs.discountFactors()[inputs.days()];
-        double forward = inputs.getForwardPrice();
-        double growth = forward / inputs.getPriceWithoutDividends();
-
-        double value = factor * option.value();
-        double delta = factor * option.delta() * growth;
-        // Higher rates reduce the present values of the strike and of the dividends
-        double rho = inputs.getTime() * factor * (forward * option.delta() - option.value()) + delta * inputs.getDividendDuration();
-
-        return new OptionValuation(value, delta, factor * option.gamma() * growth * growth, factor * option.vega(),
-                this.getPrice(inputs.getNextDay(), volatility, volatility) - value, rho);
-    }
-
-    private OptionValuation getAmericanValue(ShareOptionInputs inputs, double volatility) throws ValuationException {
-        AmericanOptionSolver.Result result = this.solve(inputs, volatility, volatility);
-        double theta = this.getPrice(inputs.getNextDay(), volatility, volatility) - result.value();
-        if(result.exercised()) return new OptionValuation(result.value(), result.delta(), 0.0, 0.0, theta, 0.0);
-
-        double step = volatility * RELATIVE_VOLATILITY_STEP;
-        double vega = (this.getPrice(inputs, volatility + step, volatility) - this.getPrice(inputs, volatility - step, volatility)) / (2.0 * step);
-        double rho = (this.getPrice(inputs.shiftRates(RATE_STEP), volatility, volatility)
-                - this.getPrice(inputs.shiftRates(-RATE_STEP), volatility, volatility)) / (2.0 * RATE_STEP);
-
-        return new OptionValuation(result.value(), result.delta(), result.gamma(), vega, theta, rho);
-    }
-
-    /**
-     * Returns the value.
-     * 
-     * @param gridVolatility the volatility that determines the grid. It stays the
-     * same for the derivatives, so that errors of the grid cancel out.
-     */
-    private double getPrice(ShareOptionInputs inputs, double volatility, double gridVolatility) throws ValuationException {
-        if(inputs.days() == 0) return this.type.getPayoff(inputs.spot(), this.strike);
-        if(this.style == ExerciseStyle.AMERICAN) return this.solve(inputs, volatility, gridVolatility).value();
-
-        return inputs.discountFactors()[inputs.days()] * this.getForwardOption(inputs, volatility).value();
-    }
-
-    private ForwardOption getForwardOption(ShareOptionInputs inputs, double volatility) throws ValuationException {
-        return ForwardOption.calculate(this.type, inputs.getForwardPrice(), this.strike, inputs.getTime(), Volatility.lognormal(volatility));
-    }
-
-    private AmericanOptionSolver.Result solve(ShareOptionInputs inputs, double volatility, double gridVolatility) throws ValuationException {
-        return new AmericanOptionSolver(this.type, this.strike, inputs, volatility, gridVolatility).solve();
     }
 }

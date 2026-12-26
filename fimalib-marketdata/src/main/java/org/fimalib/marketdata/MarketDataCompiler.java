@@ -102,6 +102,8 @@ final class MarketDataCompiler {
                 entry("floaterSpread", (child, c) -> swaps.floater(child, c, true)),
                 entry("optionValue", (child, c) -> options.option(child, c, false)),
                 entry("optionVolatility", (child, c) -> options.option(child, c, true)),
+                entry("futureOptionValue", (child, c) -> options.futureOption(child, c, false)),
+                entry("futureOptionVolatility", (child, c) -> options.futureOption(child, c, true)),
                 entry("capValue", (child, c) -> options.cap(child, c, false)),
                 entry("capVolatility", (child, c) -> options.cap(child, c, true)),
                 entry("swaptionValue", (child, c) -> options.swaption(child, c, false)),

@@ -21,7 +21,7 @@ package org.fimalib.instrument.option;
 import org.fimalib.instrument.ValuationException;
 
 /**
- * Values an American option on a share with finite differences.
+ * Values an American option on a share or a future with finite differences.
  * 
  * The grid contains the logarithm of the price without dividends and without its
  * growth, which therefore only moves by the volatility. All values are discounted
@@ -55,7 +55,7 @@ final class AmericanOptionSolver {
 
     private final OptionType type;
     private final double strike;
-    private final ShareOptionInputs inputs;
+    private final OptionInputs inputs;
     private final Volatility volatility;
 
     private final double basePrice;
@@ -76,7 +76,7 @@ final class AmericanOptionSolver {
     /**
      * @param gridVolatility the volatility that determines the range of the grid
      */
-    AmericanOptionSolver(OptionType type, double strike, ShareOptionInputs inputs, double volatility, double gridVolatility) {
+    AmericanOptionSolver(OptionType type, double strike, OptionInputs inputs, double volatility, double gridVolatility) {
         this.type = type;
         this.strike = strike;
         this.inputs = inputs;
@@ -135,7 +135,7 @@ final class AmericanOptionSolver {
             double day = i == steps ? start : end - (end - start) * position * position;
             this.setPayoff(day, dividends);
             // The first step has to be implicit, because the payoff has a kink
-            this.step(day, (last - day) / ShareOptionInputs.DAYS_PER_YEAR, i == 1 ? 1.0 : 0.5);
+            this.step(day, (last - day) / OptionInputs.DAYS_PER_YEAR, i == 1 ? 1.0 : 0.5);
             last = day;
         }
     }
@@ -145,26 +145,14 @@ final class AmericanOptionSolver {
      * price without dividends, with its growth, plus the dividends to come.
      */
     private void setPayoff(double day, double dividends) {
-        double strikeValue = this.strike * this.getDiscountFactor(day);
-        double yieldFactor = this.getYieldFactor(day);
+        double strikeValue = this.strike * this.inputs.getDiscountFactor(day);
+        double yieldFactor = this.inputs.getYieldFactor(day);
         for(int i=0; i<SIZE; i++) this.payoff[i] = this.type.getPayoff(this.prices[i] * yieldFactor + dividends, strikeValue);
     }
 
-    private double getYieldFactor(double day) {
-        return Math.exp(-this.inputs.dividendYield() * day / ShareOptionInputs.DAYS_PER_YEAR);
-    }
-
-    private double getDiscountFactor(double day) {
-        double[] factors = this.inputs.discountFactors();
-        int before = Math.min((int)day, factors.length - 1);
-        if(before == day) return factors[before];
-
-        return factors[before] * Math.pow(factors[before + 1] / factors[before], day - before);
-    }
-
     private ForwardOption getEuropeanOption(int index, double day) throws ValuationException {
-        double forward = this.prices[index] * this.getYieldFactor(this.inputs.days()) / this.inputs.discountFactors()[this.inputs.days()];
-        return ForwardOption.calculate(this.type, forward, this.strike, (this.inputs.days() - day) / ShareOptionInputs.DAYS_PER_YEAR, this.volatility);
+        double forward = this.prices[index] * this.inputs.getYieldFactor(this.inputs.days()) / this.inputs.discountFactors()[this.inputs.days()];
+        return ForwardOption.calculate(this.type, forward, this.strike, (this.inputs.days() - day) / OptionInputs.DAYS_PER_YEAR, this.volatility);
     }
 
     /** Calculates the values at the time that is one step earlier. */
