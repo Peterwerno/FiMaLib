@@ -27,6 +27,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -100,6 +101,13 @@ class FormatTest {
             assertNull(HistoryDb.priceType(unclear), unclear);
         }
         assertNull(HistoryDb.priceType(null));
+    }
+
+    @Test
+    void correctionsOfHistoricalQuotations() {
+        Map<Long, String> corrections = HistoryDb.readCorrections();
+        assertEquals(147, corrections.size());
+        assertEquals(33, corrections.values().stream().filter(reason -> reason.contains("assumed")).count());
     }
 
     @Test

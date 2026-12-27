@@ -119,8 +119,10 @@ class HistoricalStore {
      * @param venue the name of the exchange
      * @param priceType trade, bid, ask or null if it is not clear
      * @param percent true for percent of the nominal value, false for an amount per share
+     * @param correction what was corrected in the quotation, or null
      */
-    record Quotation(ReferenceData.Provider provider, String venue, String priceType, boolean percent, Long currency) {
+    record Quotation(ReferenceData.Provider provider, String venue, String priceType, boolean percent, Long currency,
+            String correction) {
     }
 
     /**
@@ -134,7 +136,8 @@ class HistoricalStore {
         long source = references.id(quotation.provider());
         long venue = references.venue(quotation.venue(), quotation.venue().equals("OTC") ? "otc" : "exchange");
         String unit = quotation.percent() ? "percentOfNominal" : "perUnit";
-        String key = share + "/" + source + "/" + venue + "/" + quotation.priceType() + "/" + measure;
+        String key = share + "/" + source + "/" + venue + "/" + quotation.priceType() + "/" + measure
+                + "/" + unit;
         Long id = series.get(key);
         if (id == null) {
             id = database.number("SELECT pkSeriesID FROM fimalib_data.tblSeries WHERE fkInstrumentID = ? "
@@ -146,7 +149,7 @@ class HistoricalStore {
                     .with("fldSeriesName", "Share price, " + quotation.venue()).with("fkDataSourceID", source)
                     .with("fldPriceType", quotation.priceType()).with("fldQuotation", unit)
                     .with("fldMeasure", measure).with("fldFrequency", "daily").with("fldUnit", unit)
-                    .with("fkCurrencyID", quotation.currency()));
+                    .with("fkCurrencyID", quotation.currency()).with("fldParameters", quotation.correction()));
         }
         series.put(key, id);
         return store.saveValue(id, date, value, rawRecord);

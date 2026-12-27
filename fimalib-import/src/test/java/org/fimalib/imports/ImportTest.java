@@ -801,6 +801,7 @@ class ImportTest {
             (1,'1870-12-31 00:00:00',99,101,98,100,1,NULL,1,2),
             (2,'1857-04-01 00:00:00',NULL,NULL,NULL,41,1,NULL,1,1),
             (3,'1857-04-01 00:00:00',NULL,NULL,NULL,12.5,4,NULL,1,1),
+            (3,'1872-01-31 00:00:00',NULL,NULL,NULL,112.5,4,NULL,1,1),
             (4,'1857-04-01 00:00:00',NULL,NULL,NULL,140,1,NULL,1,1);
             CREATE TABLE `tblquotetypes` (
               `fldquotetypeid` int(11),
@@ -842,7 +843,8 @@ class ImportTest {
     void historicalSharesAreQuotedInPercent() throws Exception {
         byte[] file = HISTORYDB.getBytes(StandardCharsets.UTF_8);
         // Failed: an event without date, high below low, a share of an unknown company
-        Map<String, Integer> first = imports.run(new HistoryDb(), "historydb", file);
+        HistoryDb source = new HistoryDb(Map.of(3L, "Corrected"));
+        Map<String, Integer> first = imports.run(source, "historydb", file);
         assertEquals(3, first.get("failed"), first::toString);
         assertEquals("""
                 Berliner Börsen-Zeitung, transcribed by hand 1857-04-01 trade close percentOfNominal 143.5000 Taler, \
@@ -850,8 +852,13 @@ class ImportTest {
                 Berliner Börsen-Zeitung, transcribed by hand 1857-04-03 - close percentOfNominal 141.3333 Taler, \
                 Saling, Die Börsen-Papiere, 1870/71, transcribed by hand 1870-12-31 trade close percentOfNominal 100.0000 Taler""",
                 historicalPrices("Bahn (A); 'B'"));
-        assertEquals("Berliner Börsen-Zeitung, transcribed by hand 1857-04-01 bid close perUnit 12.5000 Francs",
+        assertEquals("Berliner Börsen-Zeitung, transcribed by hand 1857-04-01 bid close perUnit 12.5000 Francs, "
+                + "Berliner Börsen-Zeitung, transcribed by hand 1872-01-31 bid close percentOfNominal 112.5000 Francs",
                 historicalPrices("Bahn (A); 'B', lit B"));
+        assertEquals("Corrected", text("SELECT s.fldParameters FROM fimalib_data.tblSeries s WHERE s.fldParameters IS NOT NULL"));
+        assertEquals("tblprices (3,'1872-01-31 00:00:00',NULL,NULL,NULL,112.5,4,NULL,1,1)", text("SELECT r.fldContent "
+                + "FROM fimalib_raw.tblRawResults x JOIN fimalib_raw.tblRawRecords r ON r.pkRawRecordID = x.pkfkRawRecordID "
+                + "WHERE x.fldMessage = 'Corrected'"));
         assertEquals("accruedInterest 1847-01-01 4.0000 percentOfNominal, capitalChange 1857-02-01 -5000.0000 0.4000 Taler, "
                 + "dividend 1857-05-01 8.3333 percentOfNominal 1856-01-01 1857-01-01", text("""
                 SELECT group_concat(concat_ws(' ', e.fldEventType, e.fldEffective, round(e.fldValue, 4), e.fldValueUnit,
@@ -869,7 +876,7 @@ class ImportTest {
                 JOIN fimalib_static.tblLegalEntities l ON l.pkfkInstrumentID = m.pkfkInstrumentID
                 JOIN fimalib_static.tblInstrumentNames n ON n.fkInstrumentID = m.pkfkInstrumentID"""));
 
-        Map<String, Integer> second = imports.run(new HistoryDb(), "historydb", file);
+        Map<String, Integer> second = imports.run(source, "historydb", file);
         assertEquals(Map.of("failed", 3, "skipped", first.get("skipped"),
                 "unchanged", first.get("converted")), second);
     }

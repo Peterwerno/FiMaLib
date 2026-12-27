@@ -19,6 +19,8 @@
 package org.fimalib.imports;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
@@ -55,6 +57,35 @@ class HistoryDb implements Source {
     private static final Set<Long> OTHER_MARKETS = Set.of(36L, 37L, 38L, 39L, 40L, 41L, 42L, 43L, 44L);
     /** The first of the share types that mean a delivery at the end of a month instead of a kind of share. */
     private static final long FIRST_FORWARD = 11;
+    /** The time for which the newspaper was compared with the quotations of historydb. */
+    private static final LocalDate CORRECTED_FROM = LocalDate.of(1871, 1, 1);
+    private static final LocalDate CORRECTED_TO = LocalDate.of(1872, 12, 31);
+
+    /** Why a price is in percent, although historydb has it as an amount, by the number of the share. */
+    private final Map<Long, String> corrections;
+
+    HistoryDb() {
+        this(readCorrections());
+    }
+
+    HistoryDb(Map<Long, String> corrections) {
+        this.corrections = corrections;
+    }
+
+    /** Reads the shares whose prices of 1871 and 1872 were compared with the newspaper, see README.md. */
+    static Map<Long, String> readCorrections() {
+        try (InputStream in = HistoryDb.class.getResourceAsStream("historydb-percent.csv")) {
+            Map<Long, String> corrections = new HashMap<>();
+            for (String line : Values.lines(in.readAllBytes()).stream().skip(1).toList()) {
+                List<String> cells = Values.csv(line);
+                corrections.put(Long.valueOf(cells.get(0)), "Quotation corrected to percent, "
+                        + (cells.get(1).equals("printed") ? "printed in the newspaper: " : "assumed: ") + cells.get(2));
+            }
+            return corrections;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
     @Override
     public String name() {
@@ -181,7 +212,7 @@ class HistoryDb implements Source {
 
     @Override
     public Converter converter(Store store) {
-        return new HistoryConverter(store.historical());
+        return new HistoryConverter(store.historical(), corrections);
     }
 
     private static final class HistoryConverter implements Converter {
@@ -194,6 +225,7 @@ class HistoryDb implements Source {
         }
 
         private final HistoricalStore store;
+        private final Map<Long, String> corrections;
         private final Map<String, List<String>> columns = new HashMap<>();
         private final Map<Long, Long> currencies = new HashMap<>();
         private final Map<Long, String> exchanges = new HashMap<>();
@@ -210,8 +242,9 @@ class HistoryDb implements Source {
         private final Set<String> shareNames = new HashSet<>();
         private Map<String, String> row;
 
-        HistoryConverter(HistoricalStore store) {
+        HistoryConverter(HistoricalStore store, Map<Long, String> corrections) {
             this.store = store;
+            this.corrections = corrections;
         }
 
         @Override
@@ -386,13 +419,15 @@ class HistoryDb implements Source {
             // The free text is more exact, it belongs to the addition "special"
             String annex = text("fldannex") != null ? text("fldannex")
                     : text("fldannexid") == null ? null : annexes.get(number("fldannexid"));
+            String correction = share.percent() || publication != ReferenceData.Provider.BBZ
+                    || date.isBefore(CORRECTED_FROM) || date.isAfter(CORRECTED_TO) ? null : corrections.get(number("fldshareid"));
             HistoricalStore.Quotation quotation = new HistoricalStore.Quotation(publication, exchange, priceType(annex),
-                    share.percent(), share.currency());
+                    share.percent() || correction != null, share.currency(), correction);
             boolean changed = false;
             for (Map.Entry<String, BigDecimal> price : prices.entrySet()) {
                 changed |= store.savePrice(share.id(), quotation, price.getKey(), date, price.getValue(), record.id());
             }
-            return Outcome.changed(changed);
+            return Outcome.changed(changed, correction);
         }
 
         private Outcome readEvent(RawRecord record) throws ConversionException, SQLException {
