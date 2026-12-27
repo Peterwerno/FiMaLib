@@ -91,7 +91,7 @@ public class MarketDataTest {
         installed = true;
         for (String name : List.of("db/schema-1.0.0", "db/schema-1.1.0", "db/schema-1.2.0", "db/schema-1.3.0",
                 "db/schema-1.4.0", "db/schema-1.5.0", "marketdata/sample", "db/schema-1.6.0", "db/schema-1.7.0", "db/schema-1.8.0",
-                "db/schema-1.9.0", "db/schema-1.10.0", "db/schema-1.11.0", "db/schema-1.12.0", "db/schema-1.13.0", "db/schema-1.14.0", "db/schema-1.15.0",
+                "db/schema-1.9.0", "db/schema-1.10.0", "db/schema-1.11.0", "db/schema-1.12.0", "db/schema-1.13.0", "db/schema-1.14.0", "db/schema-1.15.0", "db/schema-1.16.0",
                 "marketdata/sample-inflation")) {
             try (InputStream in = MarketDataTest.class.getResourceAsStream("/org/fimalib/" + name + ".sql")) {
                 String script = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("(?m)^--.*$", "");

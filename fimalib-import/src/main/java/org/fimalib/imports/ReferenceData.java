@@ -43,6 +43,7 @@ class ReferenceData {
     /** Numbers of tblInstrumentTypes, the same in every installation. */
     static final int TYPE_COUNTRY = 2;
     static final int TYPE_LEGAL_ENTITY = 3;
+    static final int TYPE_PLACE = 5;
     static final int TYPE_CURRENCY = 11;
     static final int TYPE_RATE = 12;
     static final int TYPE_CURVE = 13;

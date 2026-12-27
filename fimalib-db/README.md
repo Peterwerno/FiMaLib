@@ -28,6 +28,8 @@ The database schema of FiMaLib for MariaDB 10.11 or later, `BondReader`, which r
 | [`schema-1.14.0.sql`](src/main/resources/org/fimalib/db/schema-1.14.0.sql) | Upgrade: valuation of inflation linked bonds |
 | [`schema-1.15.0.sql`](src/main/resources/org/fimalib/db/schema-1.15.0.sql) | Upgrade: historical shares, sectors |
 | [`roles-1.15.0.sql`](src/main/resources/org/fimalib/db/roles-1.15.0.sql) | Rights of the role on the new tables |
+| [`schema-1.16.0.sql`](src/main/resources/org/fimalib/db/schema-1.16.0.sql) | Upgrade: former countries, places, seats of companies |
+| [`roles-1.16.0.sql`](src/main/resources/org/fimalib/db/roles-1.16.0.sql) | Rights of the role on the new tables |
 
 ## Databases
 
@@ -67,14 +69,16 @@ Version 1.0.0 covers government bonds, prices, time series, curves, licences, da
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.14.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.15.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < roles-1.15.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < schema-1.16.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < roles-1.16.0.sql
 
-To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0. The import `shares` and every script with market data need 1.7.0, portfolios 1.8.0, `<bonds>` in scripts 1.9.0, the import `indicators` 1.10.0, the import `eurostat` 1.12.0, reviews 1.13.0, the imports of bonds and scripts with inflation linked bonds 1.14.0, the import `historydb` 1.15.0. `BondReader` needs 1.3.0 or later, for inflation linked bonds 1.14.0.
+To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0. The import `shares` and every script with market data need 1.7.0, portfolios 1.8.0, `<bonds>` in scripts 1.9.0, the import `indicators` 1.10.0, the import `eurostat` 1.12.0, reviews 1.13.0, the imports of bonds and scripts with inflation linked bonds 1.14.0, the import `historydb` 1.16.0. `BondReader` needs 1.3.0 or later, for inflation linked bonds 1.14.0.
 
 The first script never drops or overwrites anything. It stops at once if `fimalib_raw` already exists. Check that it was completed:
 
     SELECT * FROM fimalib_static.tblVersions;
 
-This must return four rows, with version 1.15.0 for `static`, 1.3.0 for `data`, 1.1.0 for `user` and 1.0.0 for `raw`. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
+This must return four rows, with version 1.16.0 for `static`, 1.3.0 for `data`, 1.1.0 for `user` and 1.0.0 for `raw`. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
 
 ## Market conventions
 
@@ -127,9 +131,10 @@ Settlement dates that only need the former index are calculated with it, as the 
 | ISO 3166-1 | `DE` | `DE` |
 | Kosovo, not in ISO 3166 | `XK`, in common use | empty |
 | Seven historical countries, such as the GDR | four letters of ISO 3166-3, `DDDE` | empty |
+| Seven countries before ISO 3166, such as the German Reich | a longer code of FiMaLib, `GERMAN_REICH` | empty |
 | Supranational | `SNAT`, a code of FiMaLib | empty |
 
-`fldCountryCode3` has the code with three letters (`DEU`, `XKX`). `fldExistsFrom` is only filled for historical countries, `fkSuccessorID` only if there is one successor.
+`fldCountryCode3` has the code with three letters (`DEU`, `XKX`). `fldExistsFrom` is only filled for historical countries and Germany, `fkSuccessorID` only if there is one main successor. All successors are in `tblCountrySuccessors`, with the kind `continued` if it is the same state under another name.
 
 **Supranational issuers** such as the EIB or the World Bank are rows in `tblLegalEntities` with `fldEntityKind` `supranational`. Their `fkCountryID` is the entry `SNAT` and not the country of their head office, so that they form a group of their own in every breakdown by country. FiMaLib does not ship any issuers of this kind. `SNAT` is in no continent and no region.
 
@@ -137,6 +142,8 @@ Settlement dates that only need the former index are calculated with it, as the 
 
 - **Continents and regions** of UN M49, such as `EUROPE` and `WESTERN_EUROPE`. A country is in exactly one continent and at most one region. In M49, Cyprus and Turkey are in Asia, and Russia is in Europe. Mexico is in `CENTRAL_AMERICA`.
 - **`EU`, `EURO_AREA` and `G7`** with all changes until December 2026. They only list the member states. Territories with a code of their own, such as French Guiana, are not listed, even if they are part of the EU.
+
+- **`GERMANY`**, Germany through the whole time: the German Reich with its later territory before 1871, the occupation zones, the GDR and the Federal Republic.
 
 The members of a group on a day:
 
@@ -154,6 +161,38 @@ A group of your own:
     SELECT @group, pkfkInstrumentID, '1000-01-01' FROM fimalib_static.tblCountries WHERE fldCountryCode IN ('BE', 'NL', 'LU');
 
 If a country leaves a group, set `fldEndDate` to its last day. If it comes back, add a row. The database does not check that the periods of a country in a group do not overlap.
+
+## Countries over time
+
+The country of a company is not stored at the company and never at a price, because borders move. It follows from two facts, each with its period:
+
+- **`tblEntitySeats`:** where a company or government had its seat. `fldBasis` is `name` if the place was only derived from the name of the company.
+- **`tblPlaceCountries`:** which country governed a place. `fldStatus` is `regular`, `occupied`, `disputed` or `laterTerritory`. The last one is for German places before 1871: the country is `GERMAN_REICH`, although it did not exist yet. Show this to users as "later territory of the Reich". A gap means that the country is not recorded.
+
+The single German states are issuers and no countries. The Kingdom of Prussia is a row in `tblLegalEntities` with `fldEntityKind` `government` and its seat in Berlin, so that its country is the German Reich, before 1871 with the status `laterTerritory`. FiMaLib does not ship these issuers.
+
+`vwEntityCountries` combines both. The country of all companies on a day:
+
+    SELECT i.fldDescription, c.fldCountryCode, v.fldStatus, v.fldBasis FROM fimalib_static.vwEntityCountries v
+    JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = v.fkEntityID
+    JOIN fimalib_static.tblCountries c ON c.pkfkInstrumentID = v.fkCountryID
+    WHERE v.fldSeatKind = 'main' AND v.fldStartDate <= '1857-04-01' AND (v.fldEndDate IS NULL OR v.fldEndDate >= '1857-04-01');
+
+Add a place with its countries, here Strasbourg:
+
+    INSERT INTO fimalib_static.tblInstruments (fkInstrumentTypeID, fldDescription, fldOrigin, fldStatus) VALUES (5, 'Straßburg', 'local', 'active');
+    SET @place = LAST_INSERT_ID();
+    INSERT INTO fimalib_static.tblPlaces (pkfkInstrumentID, fldPlaceCode) VALUES (@place, 'STRASSBURG');
+    INSERT INTO fimalib_static.tblPlaceCountries (pkfkPlaceID, pkStartDate, fldEndDate, fkCountryID, fldStatus)
+    SELECT @place, '1815-07-08', '1871-05-09', pkfkInstrumentID, 'regular' FROM fimalib_static.tblCountries WHERE fldCountryCode = 'FR'
+    UNION ALL SELECT @place, '1871-05-10', '1918-11-21', pkfkInstrumentID, 'regular' FROM fimalib_static.tblCountries WHERE fldCountryCode = 'GERMAN_REICH'
+    UNION ALL SELECT @place, '1918-11-22', '1940-06-18', pkfkInstrumentID, 'regular' FROM fimalib_static.tblCountries WHERE fldCountryCode = 'FR'
+    UNION ALL SELECT @place, '1940-06-19', '1944-11-22', pkfkInstrumentID, 'occupied' FROM fimalib_static.tblCountries WHERE fldCountryCode = 'GERMAN_REICH'
+    UNION ALL SELECT @place, '1944-11-23', NULL, pkfkInstrumentID, 'regular' FROM fimalib_static.tblCountries WHERE fldCountryCode = 'FR';
+
+The database does not check that the periods of a place or of a seat do not overlap.
+
+A **nationalised company** gets an event `expropriated` or `nationalised` in `tblInstrumentEvents` and, if it ended, `fldDissolved` in `tblLegalEntities`. What followed is in `tblInstrumentRelations`, from the old to the new company: `successor`, `assetsTo` if only the assets went over, as to a state-owned company of the GDR, or `refoundedAs`, for example in the West. No import fills these yet.
 
 ## Conventions of swaps
 
@@ -232,7 +271,7 @@ The names of portfolios and private contracts are not in `tblInstruments`, becau
 - **Append only:** Prices, values, curves, raw data, reviews and bookings are never changed. A booking is cancelled by a second one that refers to it. A correction is a new row with the next version and its own `fldRecorded`. The role `fimalib_app` enforces this.
 - **Quality:** Bronze is the raw data in `fimalib_raw`. Rows in `fimalib_static` and `fimalib_data` are silver, or gold after a review with level 3 in `tblQualityReviews`. A review covers only what was recorded before it, and all versions of the days it names. [fimalib-review](../fimalib-review/README.md) writes the reviews and checks that nobody approves their own values without the right for it, the database does not. Use nothing else to write them.
 - **Dividends and splits** in `tblInstrumentEvents` have no versions. Prices are stored as they were traded, and the events are applied when returns are calculated. A dividend is the gross amount for one share after a split on the same day, a split is the number of new shares for each old one. A dividend in percent of the nominal value has `fldValueUnit` `percentOfNominal` and no currency.
-- **Sources:** Every price, series, curve state, issuance, bond and issuer refers to a row in `tblDataSources` with its ID, either directly (`fkDataSourceID`) or through its parent row. If the first interest payment of a leg comes from another source than the leg, `fkFirstPaymentSourceID` names it. If several sources describe the same instrument, each has its own row. The name, address and terms of a source are in `tblDataSources`, the credit line is in `tblLicences.fldAttribution`. Instruments, currencies, countries, reference rates and definitions of curves are shared by all sources and have none.
+- **Sources:** Every price, series, curve state, issuance, bond and issuer refers to a row in `tblDataSources` with its ID, either directly (`fkDataSourceID`) or through its parent row. If the first interest payment of a leg comes from another source than the leg, `fkFirstPaymentSourceID` names it. If several sources describe the same instrument, each has its own row. The name, address and terms of a source are in `tblDataSources`, the credit line is in `tblLicences.fldAttribution`. Instruments, currencies, countries, places, reference rates and definitions of curves are shared by all sources and have none.
 - **Licences:** A source without a valid licence is not accessible, and a usage without a row is forbidden. The database stores these rules, FiMaLib has to apply them.
 - **References without foreign key:** `tblPriceObservations`, `tblObservationFlags` and `tblSeriesValues` have none, because MariaDB does not support them on partitioned tables. References to users and groups have none either. The import has to check them.
 - **Keys:** Numbers (`pk...ID`) are valid in one installation only. `fldUUID` identifies a row everywhere. UUIDs that are the key of large tables should be time ordered (version 7), so that new rows are added at the end.

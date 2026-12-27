@@ -23,6 +23,7 @@ import java.sql.Date;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -34,6 +35,8 @@ import java.util.UUID;
 class HistoricalStore {
 
     private static final ReferenceData.Provider STATIC = ReferenceData.Provider.HISTORYDB;
+    /** The start of a period that is unknown or has no start. */
+    private static final LocalDate ALWAYS = LocalDate.of(1000, 1, 1);
 
     private final Database database;
     private final ReferenceData references;
@@ -41,6 +44,7 @@ class HistoricalStore {
     private final Store store;
     private final long sourceId;
     private final Map<String, Long> series = new HashMap<>();
+    private final Map<String, Long> places = new HashMap<>();
 
     HistoricalStore(Database database, ReferenceData references, long runId, Store store) {
         this.database = database;
@@ -92,10 +96,59 @@ class HistoricalStore {
         }
         if (sector != null) {
             changed |= save("fimalib_static.tblSectorMembers", null, Row.of("pkfkInstrumentID", id)
-                    .with("pkfkSectorID", sector).with("pkStartDate", LocalDate.of(1000, 1, 1)), new Row(), rawRecord)
+                    .with("pkfkSectorID", sector).with("pkStartDate", ALWAYS), new Row(), rawRecord)
                     .changed();
         }
         return new Saved(id, changed);
+    }
+
+    /**
+     * Saves the main seat of a company, and its place if that is new.
+     *
+     * @param place the code in places.csv
+     * @param basis stated or name
+     * @param founded the date of foundation, or null
+     * @param end the last day for which the source is valid
+     * @return true if something was written
+     */
+    boolean saveSeat(long company, String place, String basis, LocalDate founded, LocalDate end, UUID rawRecord)
+            throws SQLException {
+        LocalDate start = founded == null || founded.isAfter(end) ? ALWAYS : founded;
+        return save("fimalib_static.tblEntitySeats", null, Row.of("pkfkEntityID", company)
+                .with("pkfkDataSourceID", sourceId).with("pkSeatKind", "main"), Row.of("pkStartDate", start)
+                        .with("fldEndDate", end).with("fkPlaceID", place(place)).with("fldBasis", basis), rawRecord).changed();
+    }
+
+    /**
+     * Returns the number of a place. A new place gets its countries from
+     * place-histories.csv. Existing ones stay as they are, they may have been
+     * corrected in the database.
+     */
+    private long place(String code) throws SQLException {
+        Long id = places.get(code);
+        if (id == null) {
+            id = database.number("SELECT pkfkInstrumentID FROM fimalib_static.tblPlaces WHERE fldPlaceCode = ?", code);
+        }
+        if (id == null) {
+            List<String> place = HistoryDb.readResource("places.csv").stream().filter(cells -> cells.get(0).equals(code))
+                    .findFirst().orElseThrow(() -> new IllegalStateException("Unknown place " + code));
+            id = save("fimalib_static.tblInstruments", "pkInstrumentID", Row.of("fldUUID", ReferenceData.uuid("place/" + code)),
+                    Row.of("fkInstrumentTypeID", ReferenceData.TYPE_PLACE).with("fldDescription", place.get(1))
+                            .with("fldOrigin", "local").with("fldStatus", "active"), null).id();
+            database.insert("fimalib_static.tblPlaces", Row.of("pkfkInstrumentID", id).with("fldPlaceCode", code));
+            for (List<String> period : HistoryDb.readResource("place-histories.csv")) {
+                if (period.get(0).equals(place.get(2))) {
+                    database.insert("fimalib_static.tblPlaceCountries", Row.of("pkfkPlaceID", id)
+                            .with("pkStartDate", LocalDate.parse(period.get(1)))
+                            .with("fldEndDate", period.get(2).isEmpty() ? null : LocalDate.parse(period.get(2)))
+                            .with("fkCountryID", database.number("SELECT pkfkInstrumentID FROM fimalib_static.tblCountries "
+                                    + "WHERE fldCountryCode = ?", period.get(3)))
+                            .with("fldStatus", period.get(4)));
+                }
+            }
+        }
+        places.put(code, id);
+        return id;
     }
 
     /** Saves a share. The nominal value is unknown. */

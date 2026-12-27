@@ -118,6 +118,8 @@ class SchemaTest {
         run("schema-1.14.0.sql");
         run("schema-1.15.0.sql");
         run("roles-1.15.0.sql");
+        run("schema-1.16.0.sql");
+        run("roles-1.16.0.sql");
     }
 
     /** Older imports put the first payment from the Bundesbank into the leg of the Finanzagentur. */
@@ -155,7 +157,7 @@ class SchemaTest {
 
     @Test
     void versionIsRecordedForEachDatabase() throws SQLException {
-        assertEquals("data 1.3.0, raw 1.0.0, static 1.15.0, user 1.1.0", query("""
+        assertEquals("data 1.3.0, raw 1.0.0, static 1.16.0, user 1.1.0", query("""
                 SELECT group_concat(concat(pkSchemaName, ' ', fldMajorVersion, '.', fldMinorVersion, '.', fldRelease)
                     ORDER BY pkSchemaName SEPARATOR ', ')
                 FROM fimalib_static.tblVersions"""));
@@ -179,6 +181,7 @@ class SchemaTest {
         assertThrows(SQLException.class, () -> run("schema-1.13.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.14.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.15.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.16.0.sql"));
         assertEquals("4", query("SELECT count(*) FROM fimalib_static.tblVersions"));
     }
 
@@ -330,6 +333,62 @@ class SchemaTest {
                 JOIN fimalib_static.tblCountries s ON s.pkfkInstrumentID = c.fkSuccessorID
                 JOIN fimalib_static.tblCountries t ON t.pkfkInstrumentID = s.fkSuccessorID
                 WHERE c.fldCountryCode = 'YUCS'"""));
+    }
+
+    @Test
+    void formerCountriesHaveSeveralSuccessors() throws SQLException {
+        String successors = """
+                SELECT group_concat(concat(s.fldCountryCode, ' ', x.fldKind) ORDER BY s.fldCountryCode SEPARATOR ', ')
+                FROM fimalib_static.tblCountrySuccessors x
+                JOIN fimalib_static.tblCountries c ON c.pkfkInstrumentID = x.pkfkCountryID
+                JOIN fimalib_static.tblCountries s ON s.pkfkInstrumentID = x.pkfkSuccessorID
+                WHERE c.fldCountryCode = '%s'""";
+        assertEquals("CZ successor, SK successor", query(successors.formatted("CSHH")));
+        assertEquals("DE continued, GERMANY_SOVIET_ZONE successor, GERMANY_WEST_ZONES successor, PL successor, SUHH successor",
+                query(successors.formatted("GERMAN_REICH")));
+        assertEquals("15", query("""
+                SELECT count(*) FROM fimalib_static.tblCountrySuccessors x
+                JOIN fimalib_static.tblCountries c ON c.pkfkInstrumentID = x.pkfkCountryID WHERE c.fldCountryCode = 'SUHH'"""));
+    }
+
+    @Test
+    void germanyIsAGroupWithoutGaps() throws SQLException {
+        assertEquals("1", members("GERMANY", "1857-04-01"));
+        assertEquals("1", members("GERMANY", "1945-06-04"));
+        assertEquals("2", members("GERMANY", "1945-06-05"));
+        assertEquals("2", members("GERMANY", "1949-05-24"));
+        assertEquals("2", members("GERMANY", "1990-10-02"));
+        assertEquals("1", members("GERMANY", "1990-10-03"));
+    }
+
+    /** The place changes its country, the company moves to another place. */
+    @Test
+    void countryOfACompanyFollowsFromItsSeat() throws SQLException {
+        execute("""
+                INSERT INTO fimalib_static.tblInstruments (pkInstrumentID, fkInstrumentTypeID, fldDescription, fldOrigin, fldStatus)
+                VALUES (9001, 5, 'Straßburg', 'local', 'active'), (9002, 5, 'Berlin (Ost)', 'local', 'active'),
+                    (9003, 3, 'Kingdom', 'local', 'active')""");
+        execute("INSERT INTO fimalib_static.tblPlaces VALUES (9001, 'STRASSBURG'), (9002, 'BERLIN_EAST')");
+        execute("""
+                INSERT INTO fimalib_static.tblPlaceCountries (pkfkPlaceID, pkStartDate, fldEndDate, fkCountryID, fldStatus)
+                SELECT 9001, '1000-01-01', '1871-05-09', pkfkInstrumentID, 'regular' FROM fimalib_static.tblCountries WHERE fldCountryCode = 'FR'
+                UNION SELECT 9001, '1871-05-10', '1918-11-21', pkfkInstrumentID, 'regular' FROM fimalib_static.tblCountries WHERE fldCountryCode = 'GERMAN_REICH'
+                UNION SELECT 9001, '1918-11-22', NULL, pkfkInstrumentID, 'regular' FROM fimalib_static.tblCountries WHERE fldCountryCode = 'FR'
+                UNION SELECT 9002, '1000-01-01', '1870-12-31', pkfkInstrumentID, 'laterTerritory' FROM fimalib_static.tblCountries WHERE fldCountryCode = 'GERMAN_REICH'
+                UNION SELECT 9002, '1949-10-07', '1990-10-02', pkfkInstrumentID, 'regular' FROM fimalib_static.tblCountries WHERE fldCountryCode = 'DDDE'
+                UNION SELECT 9002, '1990-10-03', NULL, pkfkInstrumentID, 'regular' FROM fimalib_static.tblCountries WHERE fldCountryCode = 'DE'""");
+        execute("INSERT INTO fimalib_static.tblLegalEntities (pkfkInstrumentID, pkfkDataSourceID, fldEntityKind) VALUES (9003, 1, 'government')");
+        String seat = "INSERT INTO fimalib_static.tblEntitySeats (pkfkEntityID, pkfkDataSourceID, pkStartDate, fldEndDate, fkPlaceID) VALUES (%s)";
+        execute(seat.formatted("9003, 1, '1860-01-01', '1959-12-31', 9001"));
+        execute(seat.formatted("9003, 1, '1960-01-01', NULL, 9002"));
+        assertRejected(seat.formatted("9003, 2, '1960-01-01', NULL, 9002")); // the source does not know the company
+        assertRejected(seat.formatted("9003, 1, '1970-01-01', '1969-12-31', 9002"));
+        assertEquals("1860-01-01 1871-05-09 FR, 1871-05-10 1918-11-21 GERMAN_REICH, 1918-11-22 1959-12-31 FR, "
+                + "1960-01-01 1990-10-02 DDDE, 1990-10-03 - DE", query("""
+                SELECT group_concat(concat_ws(' ', v.fldStartDate, ifnull(v.fldEndDate, '-'), c.fldCountryCode)
+                    ORDER BY v.fldStartDate SEPARATOR ', ')
+                FROM fimalib_static.vwEntityCountries v
+                JOIN fimalib_static.tblCountries c ON c.pkfkInstrumentID = v.fkCountryID WHERE v.fkEntityID = 9003"""));
     }
 
     @Test

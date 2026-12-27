@@ -61,27 +61,55 @@ class HistoryDb implements Source {
     private static final LocalDate CORRECTED_FROM = LocalDate.of(1871, 1, 1);
     private static final LocalDate CORRECTED_TO = LocalDate.of(1872, 12, 31);
 
+    /** The last day with prices. Later seats are unknown. */
+    private static final LocalDate LAST_DAY = LocalDate.of(1872, 12, 31);
+
     /** Why a price is in percent, although historydb has it as an amount, by the number of the share. */
     private final Map<Long, String> corrections;
+    /** The seats of the companies, by the number of the company. */
+    private final Map<Long, Seat> seats;
 
-    HistoryDb() {
-        this(readCorrections());
+    /**
+     * The seat of a company.
+     *
+     * @param place the code in places.csv
+     * @param basis stated by historydb, or name if it was derived from the name of the company
+     */
+    record Seat(String place, String basis) {
     }
 
-    HistoryDb(Map<Long, String> corrections) {
+    HistoryDb() {
+        this(readCorrections(), readSeats());
+    }
+
+    HistoryDb(Map<Long, String> corrections, Map<Long, Seat> seats) {
         this.corrections = corrections;
+        this.seats = seats;
     }
 
     /** Reads the shares whose prices of 1871 and 1872 were compared with the newspaper, see README.md. */
     static Map<Long, String> readCorrections() {
-        try (InputStream in = HistoryDb.class.getResourceAsStream("historydb-percent.csv")) {
-            Map<Long, String> corrections = new HashMap<>();
-            for (String line : Values.lines(in.readAllBytes()).stream().skip(1).toList()) {
-                List<String> cells = Values.csv(line);
-                corrections.put(Long.valueOf(cells.get(0)), "Quotation corrected to percent, "
-                        + (cells.get(1).equals("printed") ? "printed in the newspaper: " : "assumed: ") + cells.get(2));
-            }
-            return corrections;
+        Map<Long, String> corrections = new HashMap<>();
+        for (List<String> cells : readResource("historydb-percent.csv")) {
+            corrections.put(Long.valueOf(cells.get(0)), "Quotation corrected to percent, "
+                    + (cells.get(1).equals("printed") ? "printed in the newspaper: " : "assumed: ") + cells.get(2));
+        }
+        return corrections;
+    }
+
+    /** Reads the places of the companies, see README.md. */
+    static Map<Long, Seat> readSeats() {
+        Map<Long, Seat> seats = new HashMap<>();
+        for (List<String> cells : readResource("historydb-seats.csv")) {
+            seats.put(Long.valueOf(cells.get(0)), new Seat(cells.get(1), cells.get(2)));
+        }
+        return seats;
+    }
+
+    /** Returns the rows of a CSV file that is shipped with the import, without the header. */
+    static List<List<String>> readResource(String name) {
+        try (InputStream in = HistoryDb.class.getResourceAsStream(name)) {
+            return Values.lines(in.readAllBytes()).stream().skip(1).map(Values::csv).toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -212,7 +240,7 @@ class HistoryDb implements Source {
 
     @Override
     public Converter converter(Store store) {
-        return new HistoryConverter(store.historical(), corrections);
+        return new HistoryConverter(store.historical(), corrections, seats);
     }
 
     private static final class HistoryConverter implements Converter {
@@ -226,6 +254,7 @@ class HistoryDb implements Source {
 
         private final HistoricalStore store;
         private final Map<Long, String> corrections;
+        private final Map<Long, Seat> seats;
         private final Map<String, List<String>> columns = new HashMap<>();
         private final Map<Long, Long> currencies = new HashMap<>();
         private final Map<Long, String> exchanges = new HashMap<>();
@@ -242,9 +271,10 @@ class HistoryDb implements Source {
         private final Set<String> shareNames = new HashSet<>();
         private Map<String, String> row;
 
-        HistoryConverter(HistoricalStore store, Map<Long, String> corrections) {
+        HistoryConverter(HistoricalStore store, Map<Long, String> corrections, Map<Long, Seat> seats) {
             this.store = store;
             this.corrections = corrections;
+            this.seats = seats;
         }
 
         @Override
@@ -336,10 +366,13 @@ class HistoryDb implements Source {
                 companies.put(key, new Company(0, name, currency, true));
                 return Outcome.skipped("Commodities, exchange and interest rates are not supported yet");
             }
-            HistoricalStore.Saved company = store.saveCompany(key, name, text("fldlongname"), date("fldfounded"),
+            LocalDate founded = date("fldfounded");
+            HistoricalStore.Saved company = store.saveCompany(key, name, text("fldlongname"), founded,
                     text("fldcity"), sector == null ? null : sectors.get(sector), record.id());
             companies.put(key, new Company(company.id(), name, currency, false));
-            return Outcome.changed(company.changed());
+            Seat seat = seats.get(key);
+            boolean moved = seat != null && store.saveSeat(company.id(), seat.place(), seat.basis(), founded, LAST_DAY, record.id());
+            return Outcome.changed(company.changed() | moved);
         }
 
         private Outcome readShareCurrency() throws ConversionException {
