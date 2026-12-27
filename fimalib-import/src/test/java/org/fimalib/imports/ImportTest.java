@@ -71,7 +71,7 @@ class ImportTest {
                 + script("schema-1.5.0.sql") + script("schema-1.6.0.sql")
                 + script("schema-1.7.0.sql") + script("schema-1.8.0.sql")
                 + script("schema-1.9.0.sql") + script("schema-1.10.0.sql")
-                + script("schema-1.11.0.sql");
+                + script("schema-1.11.0.sql") + script("schema-1.12.0.sql");
         try (Statement statement = connection.createStatement()) {
             for (String sql : script.replaceAll("(?m)^--.*$", "").split(";\\s*(\\n|$)")) {
                 if (!sql.isBlank()) {
@@ -617,15 +617,40 @@ class ImportTest {
                 M,RCH_A,TOTAL,DE\t2.0 \t2.1 e
                 M,RCH_A,TOTAL,EA\t1.9 \t2.6\s
                 M,RCH_A,TOTAL,EA21\t1.9 \t2.5\s
+                M,RCH_A,TOT_X_TBC,DE\t2.0 \t2.7\s
                 M,RCH_A,TOTAL,US\t2.5 \t2.6\s
                 """);
         assertEquals("2026-02-28 1 100.900000 final, 2026-03-31 1 101.200000 estimated",
                 eurostat("HICP", "M.I25.TOTAL.DE"));
         assertEquals("2026-02-28 1 0.020000 final, 2026-03-31 1 0.021000 estimated",
                 eurostat("HICP_INFLATION", "M.RCH_A.TOTAL.DE"));
+        assertEquals("2026-02-28 1 0.020000 final, 2026-03-31 1 0.027000 final",
+                eurostat("HICP_X_TOBACCO_INFLATION", "M.RCH_A.TOT_X_TBC.DE"));
         assertEquals("M.RCH_A.TOTAL.DE, M.RCH_A.TOTAL.EA", text("SELECT group_concat(fldSourceKey ORDER BY fldSourceKey "
-                + "SEPARATOR ', ') FROM fimalib_data.tblSeries WHERE fldSourceKey LIKE ?", "M.RCH_A%"));
+                + "SEPARATOR ', ') FROM fimalib_data.tblSeries WHERE fldSourceKey LIKE ?", "M.RCH_A.TOTAL%"));
         assertThrows(IOException.class, () -> eurostat("<error>Not found</error>"));
+    }
+
+    /** The first day of a month has the index of the third month before, 46082 is 1 March 2026. */
+    @Test
+    @Order(18)
+    void priceIndexOfGermanBonds() throws Exception {
+        String heading = "\tDate\tDaily reference index\tIndexation coefficient DE0000000001";
+        String terms = "\t\t\tMaturity: 15.04.2030";
+        byte[] old = Files.workbook(List.of("\tArchive", heading, terms, "\t46054\t128.68\t1.29776",
+                "\t46081\t128.8825\t1.2998", "\t46082\t128.88999999999999\t1.29987"));
+        assertEquals(Map.of("converted", 2, "skipped", 4), imports.run(new BundIndex(), "index", old));
+        assertEquals(Map.of("skipped", 4, "unchanged", 2), imports.run(new BundIndex(), "index", old));
+        imports.run(new BundIndex(), "index", Files.workbook(List.of(heading, terms,
+                "\t46082\t100.61\t1.29987", "\t46083\t100.59\t1.29962", "\t46113\t100.01\t1.29212")));
+        String sql = """
+                SELECT group_concat(concat_ws(' ', v.pkValueDate, round(v.fldValue, 5)) ORDER BY v.pkValueDate SEPARATOR ', ')
+                FROM fimalib_data.tblSeriesValues v JOIN fimalib_data.tblSeries s USING (pkSeriesID)
+                JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = s.fkInstrumentID
+                WHERE s.fldFrequency = 'monthly' AND i.fldDescription = ?""";
+        assertEquals("2025-11-30 128.68000, 2025-12-31 128.89000", text(sql, ReferenceData.HICP_BUND_2015));
+        assertEquals("2025-12-31 100.61000, 2026-01-31 100.01000", text(sql, ReferenceData.HICP_BUND));
+        assertThrows(IOException.class, () -> imports.run(new BundIndex(), "index", Files.workbook(List.of("\tArchive"))));
     }
 
     private static Map<String, Integer> eurostat(String file) throws Exception {

@@ -9,6 +9,7 @@ Imports German and US government bonds, yield curves and economic indicators of 
 | `bund-auctions` | Finanzagentur | German auctions of the current year |
 | `bund-auctions-history` | Finanzagentur | German auctions since 1999 |
 | `bund-prices` | Bundesbank | Reference prices and yields of the last business day |
+| `bund-index` | Finanzagentur | [Price index of the German inflation linked bonds](#index-of-inflation-linked-bonds), monthly since December 2015 |
 | `us-auctions [date]` | US Treasury, Fiscal Data API | US auctions and securities from a date on, default: the last 60 days |
 | `bund-curve [date]` | Bundesbank | Zero curve of German government securities, daily since 1997-08-07 |
 | `ecb-curves [date]` | ECB | Zero curves of euro area governments, AAA and all ratings, daily since 2004-09-06 |
@@ -32,7 +33,7 @@ The curves do not depend on the other imports. For the whole history use `bund-c
 
 The indicators need schema 1.10.0 and do not depend on the other imports either. The World Bank updates them a few times a year, so once a month is enough. Every import stores all files again as raw data, because each file of the World Bank is different, even if no value has changed.
 
-`eurostat` needs schema 1.11.0. Once a month is enough: consumer prices are published around the middle of the month, quarterly debt in January, April, July and October, yearly debt in April and October.
+`eurostat` needs schema 1.12.0. Once a month is enough: consumer prices are published around the middle of the month, quarterly debt in January, April, July and October, yearly debt in April and October. `bund-index` needs no other import and is also run once a month, after the consumer prices were published.
 
 All commands except `us-auctions` and `shares` accept a file or an address instead of the default. `bund-prices` also reads the monthly files of the Bundesbank ("Kurse und Renditen börsennotierter Bundeswertpapiere"), which contain all days of a month.
 
@@ -105,13 +106,30 @@ Imported values are silver. [fimalib-review](../fimalib-review/README.md) shows 
 | `GOVERNMENT_DEBT` | yearly, quarterly | 1995 | `gov_10dd_edpt1`, `gov_10q_ggdebt` |
 | `GOVERNMENT_BALANCE` | yearly | 1995 | `gov_10dd_edpt1` |
 | `HICP_INFLATION`, `HICP` | monthly | 1997, 1996 | `prc_hicp_minr` |
+| `HICP_X_TOBACCO_INFLATION`, `HICP_X_TOBACCO` | monthly | 1997, 1996 | `prc_hicp_minr` |
 
 - **Debt and balance** are those of the general government according to the Maastricht criteria, as a share of GDP. They cover the 27 EU countries, quarterly debt also Norway. Yearly and quarterly debt are two series, so filter by `fldFrequency`.
 - **Inflation** is the change against the same month of the previous year. It covers the EU, Switzerland, Iceland, Norway, Albania, Georgia, Montenegro, North Macedonia, Serbia and Turkey. `INFLATION` of the World Bank is a yearly average of national indices and therefore differs.
+- **Without tobacco**, the index of the euro area starts in December 1999 and its inflation in December 2000. For German inflation linked bonds use [`bund-index`](#index-of-inflation-linked-bonds) instead.
 - **Groups:** Consumer prices of `EU` and `EURO_AREA` have the members of each period. Debt and balance have today's members for all years, because Eurostat does not publish them in any other way. If a country joins the euro, change the code `EA21` in `EurostatIndicators`.
 - **Countries** outside the EU, EFTA and the candidate countries are left out, because their data must not be used commercially. These are the United Kingdom, the United States and Kosovo.
 - **Status:** `fldStatus` is `provisional` or `estimated` if Eurostat has marked the value. If only the status changes, there is a new version with the same value. Other marks, such as a break in the series or a different definition, are only in the raw data.
 - **Before 2026** the consumer prices were calculated with an older classification. Eurostat has converted them.
+
+## Index of inflation linked bonds
+
+German inflation linked bonds depend on the **unrevised** consumer prices of the euro area without tobacco. `HICP_X_TOBACCO` of Eurostat must not be used for them: it contains later revisions. In December 2025, for example, it is 128.91 with the base year 2015, but the bonds use 128.89. The first released data of Eurostat (`prc_hicp_fpd`, `prc_hicp_fp`) differs from the index of the bonds in single months, too.
+
+`bund-index` therefore takes the index from the Finanzagentur, which publishes a daily reference index. That of the first day of a month is the index of the third month before. Only these monthly values are stored, with the last day of their own month:
+
+| Reference rate | Base | Months |
+| --- | --- | --- |
+| `HICP excluding tobacco, euro area, unrevised, 2015 = 100` | 2015 | December 2015 to December 2025 |
+| `HICP excluding tobacco, euro area, unrevised` | 2025 | since December 2025 |
+
+- **Settlement until 1 March 2026** uses the old base, later settlement the new one. The index at the start of a bond is converted with 100.61 / 128.89, the values of December 2025.
+- **Reference index of a day:** the index of the third month before, interpolated by days to that of the second month before.
+- The Finanzagentur provides the values without guarantee.
 
 ## Own share data
 

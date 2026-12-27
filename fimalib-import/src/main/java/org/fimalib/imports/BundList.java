@@ -106,7 +106,7 @@ class BundList implements Source {
                 bond.daycount = bond.currency.equals("DEM") ? "30E_360" : "ACT_ACT_ICMA";
                 if (type.equals("Bund ILB") || type.equals("Bobl ILB")) {
                     bond.kind = Bond.Kind.INFLATION;
-                    bond.reference = "HICP excluding tobacco, euro area, unrevised";
+                    bond.reference = ReferenceData.HICP_BUND;
                     bond.indexLag = 3;
                 }
                 bond.description = type + " " + Values.plain(bond.rate.movePointRight(2)) + "% " + bond.maturity;
