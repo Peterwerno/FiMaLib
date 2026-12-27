@@ -85,6 +85,8 @@ final class MarketDataCompiler {
                 entry("bondYield", (child, c) -> this.valuation(child, c, "price")),
                 entry("bondPrice", (child, c) -> this.valuation(child, c, "yield")),
                 entry("bondSpread", this::bondSpread),
+                entry("indexRatio", this::indexRatio),
+                entry("breakevenInflation", this::breakevenInflation),
                 entry("curve", this::curve),
                 entry("zeroRate", this::zeroRate),
                 entry("forwardRate", this::forwardRate),
@@ -156,6 +158,7 @@ final class MarketDataCompiler {
     }
 
     private Statement bonds(ScriptElement element, ScriptCompiler compiler) {
+        Expression kind = compiler.formula(element, "kind", Type.STRING);
         Expression country = compiler.formula(element, "country", Type.STRING);
         Expression currency = compiler.formula(element, "currency", Type.STRING);
         Expression from = compiler.formula(element, "maturityFrom", Type.DATE);
@@ -164,11 +167,18 @@ final class MarketDataCompiler {
         Variable into = compiler.target(element, "into", Type.INT_LIST);
 
         return this.command(element, (frame, data) -> {
-            List<Long> found = data.findBonds(string(country, frame), string(currency, frame),
+            List<Long> found = data.findBonds(isInflation(string(kind, frame)), string(country, frame), string(currency, frame),
                     date(from, frame), date(to, frame), string(source, frame));
             frame.charge(found.size());
             into.store(frame, found);
         });
+    }
+
+    private static boolean isInflation(String kind) {
+        if (kind == null || kind.equals("nominal")) return false;
+        if (kind.equals("inflation")) return true;
+
+        throw new ScriptException("kind must be nominal or inflation, but is " + kind);
     }
 
     private Statement bond(ScriptElement element, ScriptCompiler compiler) {
@@ -196,12 +206,14 @@ final class MarketDataCompiler {
         Function<Frame, SeriesFilter> filter = this.filter(element, compiler);
         Variable into = compiler.target(element, "into", Type.DOUBLE);
         Variable date = compiler.target(element, "date", Type.DATE);
+        Variable sourceName = compiler.target(element, "sourceName", Type.STRING);
 
         return this.command(element, (frame, data) -> {
             Quote quote = data.readQuote((long) of.number(frame), filter.apply(frame),
                     maxAge == null ? null : (long) maxAge.number(frame));
             into.store(frame, quote.value());
             store(date, frame, quote.date());
+            store(sourceName, frame, quote.source());
         });
     }
 
@@ -261,25 +273,73 @@ final class MarketDataCompiler {
         }
 
         Expression spread = compiler.formula(element, "spread", Type.DOUBLE);
+        Expression inflation = compiler.formula(element, "inflation", Type.DOUBLE);
         if ((given == null) == (element.getAttribute("curve") == null)) throw element.error("Either yield or curve is needed");
         Function<Frame, CurveFilter> curve = this.curveFilter(element, compiler, "curve", "curveSource", "curveQuality", "curveMaxAge");
         if (given != null) {
-            for (String name : List.of("spread", "curveSource", "curveQuality", "curveMaxAge")) {
+            for (String name : List.of("spread", "inflation", "curveSource", "curveQuality", "curveMaxAge")) {
                 if (element.getAttribute(name) != null) throw element.error(name + " needs a curve");
             }
             return this.valuation(element, compiler, (frame, data, bond) -> bond.value(data.getTradeDate(), given.number(frame), false));
         }
 
-        return this.valuation(element, compiler, (frame, data, bond) -> bond.value(data.getTradeDate(),
-                data.readCurve(curve.apply(frame)), spread == null ? 0 : spread.number(frame), false));
+        return this.valuation(element, compiler, (frame, data, bond) -> value(frame, data, bond, curve,
+                spread == null ? 0 : spread.number(frame), false, inflation));
+    }
+
+    /** Values a bond with a curve. The curves in the database have nominal rates. */
+    private static BondData.Valuation value(Frame frame, MarketData data, BondData bond, Function<Frame, CurveFilter> curve,
+            double given, boolean toSpread, Expression inflation) {
+        boolean linked = bond.linked() != null;
+        if (linked && inflation == null) throw new ScriptException(bond.name() + " is linked to inflation, so the expected inflation is needed");
+        if (!linked && inflation != null) throw new ScriptException(bond.name() + " is not linked to inflation");
+
+        return bond.value(data.getTradeDate(), data.readCurve(curve.apply(frame)), given, toSpread,
+                linked ? data.readInflationIndex(bond).index() : null, linked ? inflation.number(frame) : 0);
     }
 
     private Statement bondSpread(ScriptElement element, ScriptCompiler compiler) {
         Expression price = compiler.formula(element, "price", Type.DOUBLE);
+        Expression inflation = compiler.formula(element, "inflation", Type.DOUBLE);
         Function<Frame, CurveFilter> curve = this.curveFilter(element, compiler, "curve", "curveSource", "curveQuality", "curveMaxAge");
 
-        return this.valuation(element, compiler, (frame, data, bond) -> bond.value(data.getTradeDate(),
-                data.readCurve(curve.apply(frame)), price.number(frame), true));
+        return this.valuation(element, compiler, (frame, data, bond) -> value(frame, data, bond, curve,
+                price.number(frame), true, inflation));
+    }
+
+    private Statement indexRatio(ScriptElement element, ScriptCompiler compiler) {
+        Expression of = compiler.formula(element, "of", Type.INT);
+        Expression source = compiler.formula(element, "source", Type.STRING);
+        Expression date = compiler.formula(element, "date", Type.DATE);
+        Variable into = compiler.target(element, "into", Type.DOUBLE);
+        Variable referenceIndex = compiler.target(element, "referenceIndex", Type.DOUBLE);
+        Variable indexSource = compiler.target(element, "sourceName", Type.STRING);
+
+        return this.command(element, (frame, data) -> {
+            BondData bond = data.readBond((long) of.number(frame), string(source, frame));
+            MarketData.IndexData index = data.readInflationIndex(bond);
+            LocalDate day = date == null ? bond.settlement(data.getTradeDate()) : date(date, frame);
+            into.store(frame, bond.indexRatio(day, index.index()));
+            if (referenceIndex != null) referenceIndex.store(frame, bond.referenceIndex(day, index.index()));
+            store(indexSource, frame, index.source());
+        });
+    }
+
+    private Statement breakevenInflation(ScriptElement element, ScriptCompiler compiler) {
+        Expression of = compiler.formula(element, "of", Type.INT);
+        Expression source = compiler.formula(element, "source", Type.STRING);
+        Expression price = compiler.formula(element, "price", Type.DOUBLE);
+        Function<Frame, CurveFilter> curve = this.curveFilter(element, compiler, "curve", "curveSource", "curveQuality", "curveMaxAge");
+        Variable into = compiler.target(element, "into", Type.DOUBLE);
+        Variable lastMonth = compiler.target(element, "lastMonth", Type.DATE);
+
+        return this.command(element, (frame, data) -> {
+            BondData bond = data.readBond((long) of.number(frame), string(source, frame));
+            MarketData.IndexData index = data.readInflationIndex(bond);
+            into.store(frame, bond.breakevenInflation(data.getTradeDate(), data.readCurve(curve.apply(frame)), price.number(frame),
+                    index.index()));
+            store(lastMonth, frame, index.index().getLastMonth().atEndOfMonth());
+        });
     }
 
     private Statement valuation(ScriptElement element, ScriptCompiler compiler, Calculation calculation) {
@@ -304,6 +364,7 @@ final class MarketDataCompiler {
         Variable currency = compiler.target(element, "currency", Type.STRING);
         Variable kind = compiler.target(element, "kind", Type.STRING);
         Variable compounding = compiler.target(element, "compounding", Type.STRING);
+        Variable sourceName = compiler.target(element, "sourceName", Type.STRING);
         Variable date = compiler.target(element, "date", Type.DATE);
 
         return this.command(element, (frame, data) -> {
@@ -313,6 +374,7 @@ final class MarketDataCompiler {
             store(kind, frame, curve.kind());
             store(compounding, frame, curve.compounding());
             store(date, frame, curve.date());
+            if (sourceName != null) sourceName.store(frame, data.sourceName(curve.sourceId()));
         });
     }
 

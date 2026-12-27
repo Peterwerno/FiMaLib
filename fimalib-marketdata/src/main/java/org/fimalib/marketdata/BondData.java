@@ -25,6 +25,8 @@ import org.fimalib.instrument.Bond;
 import org.fimalib.instrument.BondException;
 import org.fimalib.instrument.DiscountBill;
 import org.fimalib.instrument.FixedRateBond;
+import org.fimalib.instrument.InflationIndex;
+import org.fimalib.instrument.InflationLinkedBond;
 import org.fimalib.instrument.MarketConvention;
 import org.fimalib.instrument.ZeroCurve;
 import org.fimalib.instrument.curve.CurveInterpolationException;
@@ -35,50 +37,117 @@ import org.fimalib.script.ScriptException;
  * 
  * @param furtherSources the numbers of the sources of single terms, if they
  * differ from the source of the bond
+ * @param indexId the number of the price index of an inflation linked bond,
+ * otherwise null
  * 
  * @author Peter Werno
  */
-record BondData(String name, List<Long> furtherSources, Bond bond, MarketConvention convention) {
+record BondData(String name, List<Long> furtherSources, Bond bond, MarketConvention convention, Long indexId) {
     /**
      * @param value the yield, the clean price or the spread
      */
     record Valuation(double value, LocalDate settlement, double accrued) {
     }
 
+    /** Returns the terms of the coupons, or null for a bill. */
+    private FixedRateBond fixed() {
+        if (this.bond instanceof InflationLinkedBond linked) return linked.getRealBond();
+
+        return this.bond instanceof FixedRateBond fixed ? fixed : null;
+    }
+
     String currency() {
-        return this.bond instanceof FixedRateBond fixed ? fixed.getCurrency().getCurrencyCode()
-                : this.bill().getCurrency().getCurrencyCode();
+        FixedRateBond fixed = this.fixed();
+        return (fixed == null ? this.bill().getCurrency() : fixed.getCurrency()).getCurrencyCode();
     }
 
     double coupon() {
-        return this.bond instanceof FixedRateBond fixed ? fixed.getCouponRate() : 0;
+        FixedRateBond fixed = this.fixed();
+        return fixed == null ? 0 : fixed.getCouponRate();
     }
 
     LocalDate start() {
-        return this.bond instanceof FixedRateBond fixed ? fixed.getInterestStart() : this.bill().getIssueDate();
+        FixedRateBond fixed = this.fixed();
+        return fixed == null ? this.bill().getIssueDate() : fixed.getInterestStart();
     }
 
     LocalDate maturity() {
-        return this.bond instanceof FixedRateBond fixed ? fixed.getMaturity() : this.bill().getMaturity();
+        FixedRateBond fixed = this.fixed();
+        return fixed == null ? this.bill().getMaturity() : fixed.getMaturity();
+    }
+
+    /** Returns the bond if it is linked to an index, otherwise null. */
+    InflationLinkedBond linked() {
+        return this.bond instanceof InflationLinkedBond linked ? linked : null;
+    }
+
+    LocalDate settlement(LocalDate tradeDate) {
+        try {
+            return this.convention.getRule(tradeDate).getSettlementDate(tradeDate);
+        }
+        catch (BondException ex) {
+            throw new ScriptException(this.name + ": " + ex.getMessage(), 0, ex);
+        }
+    }
+
+    private void checkCurrency(CurveData curve) {
+        if (!this.currency().equals(curve.currency())) {
+            throw new ScriptException(this.name + " is in " + this.currency() + ", but " + curve.name() + " in " + curve.currency());
+        }
     }
 
     /**
      * Calculates the clean price from a zero curve and a spread or the spread
      * (z-spread) from a clean price.
+     *
+     * @param index the price index of an inflation linked bond, otherwise null
+     * @param inflation the expected inflation for such a bond
      */
-    Valuation value(LocalDate tradeDate, CurveData curve, double given, boolean toSpread) {
-        if (!this.currency().equals(curve.currency())) {
-            throw new ScriptException(this.name + " is in " + this.currency() + ", but " + curve.name() + " in " + curve.currency());
-        }
-
+    Valuation value(LocalDate tradeDate, CurveData curve, double given, boolean toSpread, InflationIndex index, double inflation) {
+        this.checkCurrency(curve);
         try {
-            LocalDate settlement = this.convention.getRule(tradeDate).getSettlementDate(tradeDate);
+            LocalDate settlement = this.settlement(tradeDate);
             ZeroCurve zeroCurve = curve.toZeroCurve(tradeDate);
-            double value = toSpread ? this.bond.getZSpread(settlement, zeroCurve, given)
-                    : this.bond.getCleanPrice(settlement, zeroCurve, given);
+            double value;
+            if (index == null) {
+                value = toSpread ? this.bond.getZSpread(settlement, zeroCurve, given)
+                        : this.bond.getCleanPrice(settlement, zeroCurve, given);
+            }
+            else {
+                value = toSpread ? this.linked().getZSpread(settlement, zeroCurve, given, index, inflation)
+                        : this.linked().getCleanPrice(settlement, zeroCurve, given, index, inflation);
+            }
             return new Valuation(value, settlement, this.bond.getAccruedInterest(settlement));
         }
+        catch (BondException | CurveInterpolationException | DaycountException | IllegalArgumentException ex) {
+            throw new ScriptException(this.name + ": " + ex.getMessage(), 0, ex);
+        }
+    }
+
+    double breakevenInflation(LocalDate tradeDate, CurveData curve, double price, InflationIndex index) {
+        this.checkCurrency(curve);
+        try {
+            return this.linked().getBreakevenInflation(this.settlement(tradeDate), curve.toZeroCurve(tradeDate), price, index);
+        }
         catch (BondException | CurveInterpolationException | DaycountException ex) {
+            throw new ScriptException(this.name + ": " + ex.getMessage(), 0, ex);
+        }
+    }
+
+    double indexRatio(LocalDate date, InflationIndex index) {
+        try {
+            return this.linked().getIndexRatio(date, index);
+        }
+        catch (BondException ex) {
+            throw new ScriptException(this.name + ": " + ex.getMessage(), 0, ex);
+        }
+    }
+
+    double referenceIndex(LocalDate date, InflationIndex index) {
+        try {
+            return index.getReferenceIndex(date, this.linked().getIndexLag());
+        }
+        catch (BondException ex) {
             throw new ScriptException(this.name + ": " + ex.getMessage(), 0, ex);
         }
     }

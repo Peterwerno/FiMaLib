@@ -48,7 +48,7 @@ interface Source {
 
         Outcome convert(RawRecord record) throws ConversionException, SQLException;
 
-        /** Checks after the last record that the file had the expected structure. */
-        void finish() throws ConversionException;
+        /** Checks after the last record that the file had the expected structure, and saves what follows from all records. */
+        void finish() throws ConversionException, SQLException;
     }
 }

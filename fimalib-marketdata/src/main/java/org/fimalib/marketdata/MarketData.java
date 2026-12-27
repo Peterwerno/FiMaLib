@@ -26,6 +26,8 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.Month;
+import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -41,7 +43,10 @@ import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.fimalib.db.BondReader;
 import org.fimalib.db.SwapConventionReader;
+import org.fimalib.instrument.Bond;
 import org.fimalib.instrument.BondException;
+import org.fimalib.instrument.InflationIndex;
+import org.fimalib.instrument.InflationLinkedBond;
 import org.fimalib.instrument.SwapConvention;
 import org.fimalib.instrument.equity.CorporateAction;
 import org.fimalib.instrument.equity.PriceHistory;
@@ -61,6 +66,9 @@ final class MarketData implements AutoCloseable {
     private static final int MAX_BONDS = 10_000;
     private static final int MAX_DERIVED_CURVES = 10_000;
     private static final int MAX_QUERY_SECONDS = 86_400;
+    /** Limits of the period in which price indices are read */
+    private static final LocalDate FIRST_LEVEL = LocalDate.of(1900, 1, 1);
+    private static final LocalDate LAST_LEVEL = LocalDate.of(9999, 12, 31);
 
     /** Quality of a time series value v: latest review after its recording, otherwise silver. */
     private static final String QUALITY = """
@@ -120,6 +128,9 @@ final class MarketData implements AutoCloseable {
     private record DerivedCurve(CurveData curve, LocalDate tradeDate) {
     }
 
+    private record IndexKey(long index, LocalDateTime knownAt) {
+    }
+
     private record CurveKey(CurveFilter filter, Context context) {
     }
 
@@ -143,6 +154,8 @@ final class MarketData implements AutoCloseable {
     private final Map<Long, List<Source>> bondSources = cache();
     private final Map<BondKey, BondData> bonds = cache();
     private final Map<CurveKey, CurveData> curves = cache();
+    private final Map<IndexKey, IndexData> indices = cache();
+    private final Map<Long, Set<Long>> indexSources = new HashMap<>();
     /** The curves the script derived from quotes. The number of the first one is -1 */
     private final List<DerivedCurve> derivedCurves = new ArrayList<>();
     private List<Priority> priorities;
@@ -255,6 +268,12 @@ final class MarketData implements AutoCloseable {
         return result;
     }
 
+    /** Returns the name of a source this user may use. A curve derived by the script has none. */
+    String sourceName(long source) {
+        SourceReference reference = this.licensed.get(source);
+        return reference == null ? "" : reference.name();
+    }
+
     /** The result of the script names every source it got data from. */
     private void use(long source) {
         this.run.addSource(this.licensed.get(source));
@@ -290,8 +309,11 @@ final class MarketData implements AutoCloseable {
     /**
      * Finds the bonds that are outstanding on the trade date and that
      * FiMaLib can value, in the order of their maturity.
+     *
+     * @param inflation (boolean) true for inflation linked bonds, false for all
+     * others
      */
-    List<Long> findBonds(String country, String currency, LocalDate maturityFrom, LocalDate maturityTo, String source) {
+    List<Long> findBonds(boolean inflation, String country, String currency, LocalDate maturityFrom, LocalDate maturityTo, String source) {
         if (this.licensed.isEmpty()) return List.of();
 
         String sources = this.licensed.keySet().stream().map(String::valueOf).collect(Collectors.joining(","));
@@ -316,7 +338,8 @@ final class MarketData implements AutoCloseable {
                       JOIN fimalib_static.tblCountries k ON k.pkfkInstrumentID = e.fkCountryID
                       WHERE e.pkfkInstrumentID = b.fkIssuerID AND k.fldCountryCode = ?))
                 GROUP BY b.pkfkInstrumentID, b.pkfkDataSourceID
-                HAVING count(*) = 1 AND min(p.fldRateKind IN ('fixed', 'zero')) = 1
+                HAVING count(*) = 1 AND min(p.fldRateKind IN (""" + (inflation ? "'inflation'" : "'fixed', 'zero'") + """
+                )) = 1
                 ORDER BY min(l.fldEndDate), b.pkfkInstrumentID""", row -> new BondKey(row.getLong(1), row.getLong(2)),
                 date, date, maturityFrom, maturityFrom, maturityTo, maturityTo, currency, currency, source, source,
                 country, country);
@@ -353,7 +376,9 @@ final class MarketData implements AutoCloseable {
             // Without the first payment the values would be wrong, so every source needs a licence
             further.forEach(source -> this.accessible(List.of(source)));
             try {
-                bond = new BondData(name, further.stream().map(Source::id).toList(), this.reader.readBond(id, key.sourceId), this.reader.readConvention(id, key.sourceId));
+                Bond terms = this.reader.readBond(id, key.sourceId);
+                bond = new BondData(name, further.stream().map(Source::id).toList(), terms, this.reader.readConvention(id, key.sourceId),
+                        terms instanceof InflationLinkedBond ? this.readIndexId(name, id, key.sourceId) : null);
             }
             catch (BondException ex) {
                 throw new ScriptException(name + ": " + ex.getMessage(), 0, ex);
@@ -367,6 +392,78 @@ final class MarketData implements AutoCloseable {
         bond.furtherSources().forEach(this::use);
 
         return bond;
+    }
+
+    private Long readIndexId(String name, long bond, long source) {
+        Long index = this.select("""
+                SELECT fkReferenceID FROM fimalib_static.tblLegPeriods WHERE pkfkInstrumentID = ? AND pkfkDataSourceID = ?""",
+                row -> row.getObject(1, Long.class), bond, source).get(0);
+        if (index == null) throw new ScriptException(name + " has no price index");
+
+        return index;
+    }
+
+    /**
+     * @param source the name of the source
+     */
+    record IndexData(InflationIndex index, String source) {
+    }
+
+    /**
+     * Returns the price index of an inflation linked bond as it was known on the
+     * trade date. The level of a month counts as published from the 21st of the
+     * next month, that of January from 1 March, because it is published later.
+     * The levels for the settlement date are always included.
+     */
+    IndexData readInflationIndex(BondData bond) {
+        if (bond.linked() == null) throw new ScriptException(bond.name() + " is not an inflation linked bond");
+
+        LocalDate settlement = later(bond.settlement(this.context.tradeDate), bond.start());
+        int lag = bond.linked().getIndexLag();
+        YearMonth needed = YearMonth.from(settlement).minusMonths(settlement.getDayOfMonth() == 1 ? lag : lag - 1);
+        YearMonth published = lastPublished(this.context.tradeDate);
+        IndexData found = this.readLevels(bond.indexId());
+        try {
+            return new IndexData(found.index.until(needed.isAfter(published) ? needed : published), found.source);
+        }
+        catch (IllegalArgumentException ex) {
+            throw new ScriptException(bond.name() + ": " + ex.getMessage(), 0, ex);
+        }
+    }
+
+    private static LocalDate later(LocalDate a, LocalDate b) {
+        return a.isAfter(b) ? a : b;
+    }
+
+    static YearMonth lastPublished(LocalDate date) {
+        YearMonth month = YearMonth.from(date).minusMonths(date.getDayOfMonth() > 20 ? 1 : 2);
+        return month.getMonth() == Month.JANUARY && date.getMonth() == Month.FEBRUARY ? month.minusMonths(1) : month;
+    }
+
+    /** Reads the levels of a price index, also those with the former base year. */
+    private IndexData readLevels(long index) {
+        IndexData known = this.indices.get(new IndexKey(index, this.context.knownAt));
+        if (known == null) {
+            Long former = this.select("SELECT fkFormerID FROM fimalib_static.tblReferenceRates WHERE pkfkInstrumentID = ?",
+                    row -> row.getObject(1, Long.class), index).get(0);
+            SeriesFilter filter = new SeriesFilter(null, null, null, null, null, "indexLevel", null, "monthly", null);
+            Series series = this.match(this.findSeries(index, filter), this.rules(filter).get(0));
+            Map<YearMonth, Double> levels = new TreeMap<>();
+            this.readValues(series, filter.minQuality(), FIRST_LEVEL, LAST_LEVEL)
+                    .forEach((date, value) -> levels.put(YearMonth.from(date), value));
+            try {
+                known = new IndexData(new InflationIndex(levels, former == null ? null : this.readLevels(former).index), series.source.name);
+            }
+            catch (IllegalArgumentException ex) {
+                throw new ScriptException("Price index " + index + ": " + ex.getMessage(), 0, ex);
+            }
+            this.indices.put(new IndexKey(index, this.context.knownAt), known);
+            this.indexSources.computeIfAbsent(index, key -> new LinkedHashSet<>()).add(series.source.id);
+            if (former != null) this.indexSources.get(index).addAll(this.indexSources.get(former));
+        }
+        this.indexSources.get(index).forEach(this::use);
+
+        return known;
     }
 
     /**
@@ -420,7 +517,7 @@ final class MarketData implements AutoCloseable {
             Map.Entry<LocalDate, Double> last = this.readValues(match, rule.minQuality, from, date).lastEntry();
             if (last != null) {
                 this.use(match.source.id);
-                return new Quote(last.getKey(), last.getValue());
+                return new Quote(last.getKey(), last.getValue(), match.source.name);
             }
         }
 
@@ -435,18 +532,18 @@ final class MarketData implements AutoCloseable {
      */
     List<Quote> readQuotes(long instrument, SeriesFilter filter, LocalDate from, LocalDate to) {
         List<Series> series = this.findSeries(instrument, filter);
-        TreeMap<LocalDate, Double> values = new TreeMap<>();
+        TreeMap<LocalDate, Quote> values = new TreeMap<>();
         for (Rule rule : this.rules(filter)) {
             Series match = this.match(series, rule);
             if (match == null) continue;
 
             int before = values.size();
             this.readValues(match, rule.minQuality, from, to == null ? this.context.tradeDate : to)
-                    .forEach(values::putIfAbsent);
+                    .forEach((date, value) -> values.putIfAbsent(date, new Quote(date, value, match.source.name)));
             if (values.size() > before) this.use(match.source.id);
         }
 
-        return values.entrySet().stream().map(entry -> new Quote(entry.getKey(), entry.getValue())).toList();
+        return List.copyOf(values.values());
     }
 
     private List<Series> findSeries(long instrument, SeriesFilter filter) {

@@ -23,11 +23,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -71,7 +74,8 @@ class ImportTest {
                 + script("schema-1.5.0.sql") + script("schema-1.6.0.sql")
                 + script("schema-1.7.0.sql") + script("schema-1.8.0.sql")
                 + script("schema-1.9.0.sql") + script("schema-1.10.0.sql")
-                + script("schema-1.11.0.sql") + script("schema-1.12.0.sql");
+                + script("schema-1.11.0.sql") + script("schema-1.12.0.sql")
+                + script("schema-1.13.0.sql") + script("schema-1.14.0.sql");
         try (Statement statement = connection.createStatement()) {
             for (String sql : script.replaceAll("(?m)^--.*$", "").split(";\\s*(\\n|$)")) {
                 if (!sql.isBlank()) {
@@ -650,7 +654,53 @@ class ImportTest {
                 WHERE s.fldFrequency = 'monthly' AND i.fldDescription = ?""";
         assertEquals("2025-11-30 128.68000, 2025-12-31 128.89000", text(sql, ReferenceData.HICP_BUND_2015));
         assertEquals("2025-12-31 100.61000, 2026-01-31 100.01000", text(sql, ReferenceData.HICP_BUND));
+        assertEquals(1L, database.number("SELECT count(*) FROM fimalib_static.tblReferenceRates n "
+                + "JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = n.fkFormerID WHERE i.fldDescription = ?",
+                ReferenceData.HICP_BUND_2015));
         assertThrows(IOException.class, () -> imports.run(new BundIndex(), "index", Files.workbook(List.of("\tArchive"))));
+    }
+
+    /** Ratios of the Finanzagentur for DE0001030583, whose base index is 104.47500 or 81.55194. */
+    @Test
+    @Order(20)
+    void baseIndexFollowsFromTheRatios() throws Exception {
+        String heading = "\tDate\tDaily reference index\tIndexation coefficient DE0000000001\tIndexation coefficient DE9999999999";
+        String terms = "\t\t\t1. Coupon: 15.04.2015\t1. Coupon: 15.04.2015";
+        String sql = """
+                SELECT concat_ws(' ', p.fldIndexBase, l.fldFirstPayment, ifnull(l.fkFirstPaymentSourceID, 'same'), n.fldMinimumPrice)
+                FROM fimalib_static.tblLegPeriods p
+                JOIN fimalib_static.tblLegs l USING (pkfkInstrumentID, pkfkDataSourceID)
+                JOIN fimalib_static.tblLegNotionals n USING (pkfkInstrumentID, pkfkDataSourceID)
+                JOIN fimalib_static.tblInstrumentCodes c ON c.fkInstrumentID = p.pkfkInstrumentID
+                WHERE c.fldCode = 'DE0000000001'""";
+
+        // Two days are not enough
+        imports.run(new BundIndex(), "index", Files.workbook(List.of(heading, "\t46082\t100.61\t1.23369\t", "\t46113\t100.01\t1.22634\t")));
+        assertEquals("same 100.000000000000", text(sql));
+
+        // A made up file whose ratios leave only one number
+        List<String> rows = new ArrayList<>(List.of(heading, terms));
+        for (int i = 0; i < 400; i++) {
+            BigDecimal level = BigDecimal.valueOf(10061 + i * 7L, 2);
+            rows.add("\t" + (46082 + i) + "\t" + level + "\t" + level.divide(new BigDecimal("81.55194"), 5, RoundingMode.HALF_UP) + "\t");
+        }
+        imports.run(new BundIndex(), "index", Files.workbook(rows));
+        assertEquals("81.551940000000 2015-04-15 same 100.000000000000", text(sql));
+
+        // The old file has the original value, so more digits are known. The new one does not remove them.
+        List<String> old = new ArrayList<>(List.of(heading, terms));
+        for (int i = 399; i >= 0; i--) { // in the order of the dates, the first one tells the base year
+            BigDecimal level = BigDecimal.valueOf(12889 - i * 11L, 2);
+            old.add("\t" + (46082 - i) + "\t" + level + "\t" + level.divide(new BigDecimal("104.475"), 5, RoundingMode.HALF_UP) + "\t");
+        }
+        imports.run(new BundIndex(), "index", Files.workbook(old));
+        assertEquals("81.551941578090 2015-04-15 same 100.000000000000", text(sql));
+        imports.run(new BundIndex(), "index", Files.workbook(rows));
+        assertEquals("81.551941578090 2015-04-15 same 100.000000000000", text(sql));
+
+        // A ratio that does not fit is reported
+        rows.set(300, rows.get(300).replaceFirst("\\d\\.\\d+\t$", "1.1\t"));
+        assertEquals(1, imports.run(new BundIndex(), "index", Files.workbook(rows)).get("failed"));
     }
 
     private static Map<String, Integer> eurostat(String file) throws Exception {

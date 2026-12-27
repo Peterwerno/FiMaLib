@@ -7,7 +7,7 @@ Financial Mathematics Library – the open source financial maths library and ma
 | Module | Contents |
 | --- | --- |
 | `fimalib-calc` | Numbers, matrices, formula parser, calendars and holiday rules, daycount conventions |
-| `fimalib-instrument` | Yield curves (linear, cubic splines, Svensson) and valuation of fixed rate bonds and bills with a yield or a zero curve, forward rates, swaps, FRAs and floating rate notes with separate curves for discounting and forward rates, bond futures, options on shares and futures, caps, floors and swaptions with their Greeks, market conventions, volatility, correlation, beta and alpha of shares |
+| `fimalib-instrument` | Yield curves (linear, cubic splines, Svensson) and valuation of fixed rate bonds and bills with a yield or a zero curve, inflation linked bonds, forward rates, swaps, FRAs and floating rate notes with separate curves for discounting and forward rates, bond futures, options on shares and futures, caps, floors and swaptions with their Greeks, market conventions, volatility, correlation, beta and alpha of shares |
 | `fimalib-script` | [XML based script language](fimalib-script/README.md) with formulas, lists, loops, procedures and error handling |
 | `fimalib-simulation` | Monte Carlo simulation as a building block of the script language |
 | `fimalib-db` | [Database schema](fimalib-db/README.md) for MariaDB, reading bonds and swaps with their market conventions |

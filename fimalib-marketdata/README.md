@@ -25,7 +25,7 @@ With a curve instead of a yield:
 
 ## Running a script
 
-[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. [swap-values.xml](examples/swap-values.xml) derives swap curves from invented quotes and values a swap and a floating rate note, it needs no import. [options.xml](examples/options.xml) values an American option, a cap and a swaption with invented quotes, it needs no import either. [bund-future-option.xml](examples/bund-future-option.xml) derives the volatility and the Greeks of an option on the Bund future from its price, also without an import. [bund-future.xml](examples/bund-future.xml) finds the cheapest to deliver bond for the price of a future and needs `bunds` and `bund-prices`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). [portfolio-value.xml](examples/portfolio-value.xml) values a [portfolio](../fimalib-portfolio/README.md), [portfolio-options.xml](examples/portfolio-options.xml) one with a cap and a swaption. See [fimalib-import](../fimalib-import/README.md).
+[bund-yields.xml](examples/bund-yields.xml) calculates the yields of all German government securities and compares them with those of the Bundesbank. It needs the imports `bunds` and `bund-prices`. [bund-spreads.xml](examples/bund-spreads.xml) compares the prices with the zero curve and also needs `bund-curve`. [us-bund-curves.xml](examples/us-bund-curves.xml) compares the US and German yield curves for 1 to 10 years and only needs `us-curve` and `bund-curve`. [bund-inflation.xml](examples/bund-inflation.xml) values the German [inflation linked bonds](#inflation-linked-bonds) and names the sources in each row, it also needs `bunds-history`, `bund-index` and `bund-curve`. [bund-forwards.xml](examples/bund-forwards.xml) calculates the German one year forward rates and only needs `bund-curve`. [swap-values.xml](examples/swap-values.xml) derives swap curves from invented quotes and values a swap and a floating rate note, it needs no import. [options.xml](examples/options.xml) values an American option, a cap and a swaption with invented quotes, it needs no import either. [bund-future-option.xml](examples/bund-future-option.xml) derives the volatility and the Greeks of an option on the Bund future from its price, also without an import. [bund-future.xml](examples/bund-future.xml) finds the cheapest to deliver bond for the price of a future and needs `bunds` and `bund-prices`. [share-statistics.xml](examples/share-statistics.xml) calculates volatility, correlation, beta and alpha of a share from [own prices](../fimalib-import/README.md#own-share-data). [portfolio-value.xml](examples/portfolio-value.xml) values a [portfolio](../fimalib-portfolio/README.md), [portfolio-options.xml](examples/portfolio-options.xml) one with a cap and a swaption. See [fimalib-import](../fimalib-import/README.md).
 
     mvn package
     export FIMALIB_DB_URL=jdbc:mariadb://localhost/ FIMALIB_DB_USER=fimalib FIMALIB_DB_PASSWORD=... FIMALIB_USER_ID=...
@@ -56,15 +56,17 @@ Attributes in *italics* name variables that receive a result. They have to exist
 | Element | Meaning |
 | --- | --- |
 | `<instrument code>` or `<instrument name>` *into* | Finds the number of an instrument by one of its codes, such as the ISIN, or by its exact name |
-| `<bonds country currency maturityFrom maturityTo source>` *into* | Finds bonds that are outstanding on the trade date, in the order of their maturity. All criteria are optional. `country` is the code of the issuer's country, or `'SNAT'` for supranational issuers. Needs schema 1.9.0. Bonds that FiMaLib cannot value are left out |
+| `<bonds country currency maturityFrom maturityTo source kind>` *into* | Finds bonds that are outstanding on the trade date, in the order of their maturity. All criteria are optional. `country` is the code of the issuer's country, or `'SNAT'` for supranational issuers. `kind` is `'nominal'` (default) or `'inflation'` for inflation linked bonds. Needs schema 1.9.0. Bonds that FiMaLib cannot value are left out |
 | `<bond of source>` *name currency coupon start maturity* | Reads the terms of a bond |
-| `<quote of maxAge ...>` *into date* | Reads the price for the trade date. With `maxAge`, the latest price of up to that many calendar days before is used, if there is none for the trade date |
+| `<quote of maxAge ...>` *into date sourceName* | Reads the price for the trade date. With `maxAge`, the latest price of up to that many calendar days before is used, if there is none for the trade date |
 | `<quotes of from to ...>` *dates values* | Reads the prices of a period into two lists. Without `to` it ends on the trade date |
 | `<bondYield of price source>` *into settlement accrued* | Calculates the yield of a clean price |
 | `<bondPrice of yield source>` *into settlement accrued* | Calculates the clean price of a yield |
-| `<bondPrice of curve spread source>` *into settlement accrued* | Calculates the clean price with a curve. The optional `spread` is added to all zero rates |
-| `<bondSpread of price curve source>` *into settlement accrued* | Calculates the spread over the zero rates of a curve (z-spread) of a clean price |
-| `<curve of>` *name currency kind compounding date* | Reads what a curve consists of, `kind` is `zero` or `par` |
+| `<bondPrice of curve spread inflation source>` *into settlement accrued* | Calculates the clean price with a curve. The optional `spread` is added to all zero rates |
+| `<bondSpread of price curve inflation source>` *into settlement accrued* | Calculates the spread over the zero rates of a curve (z-spread) of a clean price |
+| `<indexRatio of date source>` *into referenceIndex sourceName* | Calculates the index ratio of an [inflation linked bond](#inflation-linked-bonds) for a settlement date, by default that of the trade date |
+| `<breakevenInflation of price curve source>` *into lastMonth* | Calculates the inflation per year with which a nominal curve gives the price of an inflation linked bond. `lastMonth` is the end of the last month whose index was known |
+| `<curve of>` *name currency kind compounding date sourceName* | Reads what a curve consists of, `kind` is `zero` or `par` |
 | `<zeroRate of term compounding>` *into date* | Reads the zero rate for a term in years, or derives it from par rates. `compounding` converts it to `'annual'`, `'semiannual'` or `'continuous'`, otherwise it is that of the curve |
 | `<forwardRate of start term compounding>` *into date* | Calculates the zero rate for a term in years that begins `start` years after the trade date, e.g. the rate for one year in five years with `start="5" term="1"`. `compounding` as in `zeroRate` |
 | `<parRate of term>` *into date* | Reads the par rate for a term in years |
@@ -93,7 +95,7 @@ Attributes in *italics* name variables that receive a result. They have to exist
 | `<positions of>` *instruments names kinds quantities currencies* | Reads the quantities of a portfolio on the trade date, without money. No licence for prices is needed |
 | `<portfolioValue of maxAge ...>` *into instruments names kinds quantities prices priceDates accrued due values currencies baseValues deltas gammas vegas thetas rhos messages* | Values a portfolio on the trade date. `into` is the total in the currency of the portfolio, the lists have one entry for each position and cash balance |
 
-Settlement date and yield formula follow from the [market convention](../fimalib-db/README.md#market-conventions) on the trade date. Numbers of instruments are valid in one installation only.
+Settlement date and yield formula follow from the [market convention](../fimalib-db/README.md#market-conventions) on the trade date. Numbers of instruments are valid in one installation only. `sourceName` is the name of the source of the value, so that a script can show it next to each value.
 
 ### Choosing a time series
 
@@ -130,6 +132,29 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 - Between the published terms, the zero rates are interpolated with cubic splines. Where many terms are missing, the result depends on this choice: with typical rates of the US Treasury, linear interpolation gives a zero rate for 25 years that differs by about 5 to 12 basis points. `parRate` interpolates the par rates linearly, as before.
 - Before the first term, the zero rate is constant. After the last term, the script fails unless the definition of the curve says `flat`.
 - The derived rates are not stored in the database and are not published by the source.
+
+### Inflation linked bonds
+
+```xml
+<bondYield of="id" price="price" into="realYield" accrued="accrued"/>
+<indexRatio of="id" into="ratio"/>
+<assign name="amount" value="(price + accrued) * ratio"/>
+<breakevenInflation of="id" price="price" curve="curve" into="breakeven"/>
+<bondPrice of="id" curve="curve" inflation="0.02" into="fair"/>
+```
+
+The German bonds need the imports `bunds`, `bunds-history` and then `bund-index`, and schema 1.14.0.
+
+- **Prices, accrued interest and yields are real,** as they are quoted: without inflation. Only multiplied by the index ratio they are amounts of money.
+- **Index ratio:** reference index of the settlement date divided by that of the start of the bond. The reference index is that of the third month before, interpolated by days, and both are rounded to five decimals.
+- **Payments:** Coupons are multiplied by the index ratio of their date. The redemption is, too, but it is never below par.
+- **`inflation`** is the expected inflation per year. It is needed for `bondPrice` and `bondSpread` with a curve, because the curve has nominal rates. It counts from the last known month and is the same for all months. The usual course of the prices within a year is not taken into account, which matters most for bonds with a short remaining life.
+- **`breakevenInflation`** contains premiums for risk and liquidity. It is not a forecast.
+- **The right to par** at redemption is only calculated for the given inflation, without the value of an option. This matters for new bonds and expected falling prices.
+- **Known index values:** An index value counts from the 21st of the following month, that of January from 1 March, or when it was recorded if that is later. Values that the settlement date needs are always used.
+- **Settlement until 1 March 2026** uses the index with the base year 2015, as the Finanzagentur did.
+- **Checked** on 27 December 2026 with the three German bonds and the Bundesbank prices of 23 December 2026: real yields and amounts to pay agree with those of the Bundesbank in all published decimals.
+- Futures cannot have these bonds as deliverable bonds.
 
 ### Swaps
 
@@ -225,6 +250,7 @@ An instrument can have several time series at once. `quote` and `quotes` choose 
 - **Trades** count from their trade date, with their whole cash amount.
 - **Bonds** are valued with the accrued interest of a trade on this day. A coupon that is paid before its settlement still belongs to the holder and is in `due`.
 - **Payments that have not been booked** are calculated, included in `due` and in the value, and reported in `messages`. This also applies to dividends, splits, redemptions and payments of swaps. A payment counts as booked if the portfolio has a `coupon`, `dividend`, `split`, `redemption` or `interest` of this instrument up to 10 days after its date. The amount is not compared.
+- **Inflation linked bonds** have their real price in `prices`, while `accrued`, `due` and the value include the index ratio.
 - **Futures** are worth the profit since the trades minus the margins that have been booked. An open future after its last trading day is an error.
 - **Swaps and FRAs** have their value per 100 notional in `prices`. **Floating rate notes** have a price from the curves, not a market price.
 - **Options** need a volatility for every open position. `prices` are for one share or point, for caps, floors and swaptions per 100 notional. Sold options have a negative value. An open option after its expiry is an error, and so is one on a share that was split after the first booking.
@@ -271,7 +297,7 @@ The result of a script names every source it got data from, each one once: `Scri
 - Shares cannot be chosen by venue or with a `selection`, and `quality` covers their prices only, not dividends and splits. The risk free rate cannot follow a curve over time.
 - Single trades (`tblPriceObservations`) and results of auctions cannot be read yet.
 - Reading licensed data is not recorded in `tblAccessLog`, and runs are not recorded in `tblRuns`.
-- Floating rate, inflation linked and callable bonds in the database have prices, but no terms and yields.
+- Floating rate and callable bonds in the database have prices, but no terms and yields. Inflation linked bonds of other countries can be valued if their terms and index are in the database, but there is no import and only the German rules have been checked.
 
 ## Tests
 

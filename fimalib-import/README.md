@@ -9,7 +9,7 @@ Imports German and US government bonds, yield curves and economic indicators of 
 | `bund-auctions` | Finanzagentur | German auctions of the current year |
 | `bund-auctions-history` | Finanzagentur | German auctions since 1999 |
 | `bund-prices` | Bundesbank | Reference prices and yields of the last business day |
-| `bund-index` | Finanzagentur | [Price index of the German inflation linked bonds](#index-of-inflation-linked-bonds), monthly since December 2015 |
+| `bund-index` | Finanzagentur | [Price index of the German inflation linked bonds](#index-of-inflation-linked-bonds), monthly since December 2015, and the base index of each bond |
 | `us-auctions [date]` | US Treasury, Fiscal Data API | US auctions and securities from a date on, default: the last 60 days |
 | `bund-curve [date]` | Bundesbank | Zero curve of German government securities, daily since 1997-08-07 |
 | `ecb-curves [date]` | ECB | Zero curves of euro area governments, AAA and all ratings, daily since 2004-09-06 |
@@ -33,7 +33,7 @@ The curves do not depend on the other imports. For the whole history use `bund-c
 
 The indicators need schema 1.10.0 and do not depend on the other imports either. The World Bank updates them a few times a year, so once a month is enough. Every import stores all files again as raw data, because each file of the World Bank is different, even if no value has changed.
 
-`eurostat` needs schema 1.12.0. Once a month is enough: consumer prices are published around the middle of the month, quarterly debt in January, April, July and October, yearly debt in April and October. `bund-index` needs no other import and is also run once a month, after the consumer prices were published.
+`eurostat` needs schema 1.12.0. Once a month is enough: consumer prices are published around the middle of the month, quarterly debt in January, April, July and October, yearly debt in April and October. `bund-index` is also run once a month, after the consumer prices were published. It needs schema 1.14.0 and completes the bonds of `bunds` and `bunds-history`, so run it after them.
 
 All commands except `us-auctions` and `shares` accept a file or an address instead of the default. `bund-prices` also reads the monthly files of the Bundesbank ("Kurse und Renditen börsennotierter Bundeswertpapiere"), which contain all days of a month.
 
@@ -129,6 +129,9 @@ German inflation linked bonds depend on the **unrevised** consumer prices of the
 
 - **Settlement until 1 March 2026** uses the old base, later settlement the new one. The index at the start of a bond is converted with 100.61 / 128.89, the values of December 2025.
 - **Reference index of a day:** the index of the third month before, interpolated by days to that of the second month before.
+- **Base index of a bond:** The Finanzagentur publishes daily index ratios, but not the base index in these files. `bund-index` takes the number with five decimals that agrees with all published ratios of the bond, and stores it converted to the current base year. If there is no such number, the import reports an error and leaves the bond unchanged. Bonds that matured before 2016 have no ratios in the files and no base index.
+- **First interest payment:** The files name it for each bond, and it is stored if it was missing.
+- **Checked** on 27 December 2026: FiMaLib reproduces all 18,795 published ratios of eight bonds from 2016 to February 2027.
 - The Finanzagentur provides the values without guarantee.
 
 ## Own share data
@@ -175,7 +178,7 @@ The first import creates the sources and their licences. Check them before the d
 - Not imported: strips, retail securities (Bundesschatzbriefe, Finanzierungsschätze, Tagesanleihe), bonds in US dollars, floating rate bonds and the joint bond with the federal states.
 - 95 German securities that matured before June 1999 fail, because the list has no coupon for them.
 - Bonds have the first interest payment only if the source provides it. For German bonds with a long first coupon it is taken from the accrued interest in the prices of the Bundesbank, so `bund-prices` completes it and stores the Bundesbank as the source of this date.
-- The base value of the index is missing for German inflation linked bonds.
+- German inflation linked bonds that matured before 2016 have no base index. There is no import of US inflation linked bonds that includes their index.
 - Own share prices have one source, `Own share data`, whoever they come from. Other parallel series of the same share (venues, closing times) cannot be imported yet.
 - Indicators have no forecasts. Those of the World Bank are yearly only. Taiwan has no values, because the World Bank does not publish any.
 - Prices of US securities are auction prices only. The sources used here have no daily prices.

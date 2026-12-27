@@ -47,6 +47,7 @@ import org.fimalib.instrument.BondException;
 import org.fimalib.instrument.DiscountBill;
 import org.fimalib.instrument.FixedLeg;
 import org.fimalib.instrument.FixedRateBond;
+import org.fimalib.instrument.InflationLinkedBond;
 import org.fimalib.instrument.InterestRateSwap;
 import org.fimalib.instrument.MarketConvention;
 import org.fimalib.instrument.MarketRule;
@@ -114,6 +115,7 @@ class SchemaTest {
         run("schema-1.11.0.sql");
         run("schema-1.12.0.sql");
         run("schema-1.13.0.sql");
+        run("schema-1.14.0.sql");
     }
 
     /** Older imports put the first payment from the Bundesbank into the leg of the Finanzagentur. */
@@ -151,7 +153,7 @@ class SchemaTest {
 
     @Test
     void versionIsRecordedForEachDatabase() throws SQLException {
-        assertEquals("data 1.3.0, raw 1.0.0, static 1.13.0, user 1.1.0", query("""
+        assertEquals("data 1.3.0, raw 1.0.0, static 1.14.0, user 1.1.0", query("""
                 SELECT group_concat(concat(pkSchemaName, ' ', fldMajorVersion, '.', fldMinorVersion, '.', fldRelease)
                     ORDER BY pkSchemaName SEPARATOR ', ')
                 FROM fimalib_static.tblVersions"""));
@@ -173,6 +175,7 @@ class SchemaTest {
         assertThrows(SQLException.class, () -> run("schema-1.11.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.12.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.13.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.14.0.sql"));
         assertEquals("4", query("SELECT count(*) FROM fimalib_static.tblVersions"));
     }
 
@@ -399,6 +402,24 @@ class SchemaTest {
                 WHERE p.pkfkInstrumentID = 31"""));
     }
 
+    /** The issuer of the sample bond is a company, so the upgrade adds no minimum redemption. */
+    @Test
+    void readsInflationLinkedBond() throws Exception {
+        BondReader reader = new BondReader(connection);
+        InflationLinkedBond bond = assertInstanceOf(InflationLinkedBond.class, reader.readBond(31, 1));
+        assertEquals(104.5, bond.getBaseIndex());
+        assertEquals(3, bond.getIndexLag());
+        assertEquals(0, bond.getMinimumRedemption());
+        assertEquals(LocalDate.of(2033, 4, 15), bond.getRealBond().getMaturity());
+
+        execute("UPDATE fimalib_static.tblLegNotionals SET fldMinimumPrice = 100 WHERE pkfkInstrumentID = 31");
+        assertEquals(100, ((InflationLinkedBond)reader.readBond(31, 1)).getMinimumRedemption());
+        assertRejected("UPDATE fimalib_static.tblLegNotionals SET fldMinimumPrice = 100 WHERE pkfkInstrumentID = 30");
+        execute("UPDATE fimalib_static.tblLegPeriods SET fldIndexBase = NULL WHERE pkfkInstrumentID = 31");
+        assertThrows(BondException.class, () -> reader.readBond(31, 1));
+        execute("UPDATE fimalib_static.tblLegPeriods SET fldIndexBase = 104.5 WHERE pkfkInstrumentID = 31");
+    }
+
     @Test
     void outstandingAmountAfterTapAndBuyback() throws SQLException {
         assertEquals("650000000", query("""
@@ -525,7 +546,6 @@ class SchemaTest {
     void unsupportedBondsAreRejected() {
         BondReader reader = new BondReader(connection);
         assertThrows(BondException.class, () -> reader.readBond(30, 1)); // steps, floating, callable
-        assertThrows(BondException.class, () -> reader.readBond(31, 1)); // inflation linked
         assertThrows(BondException.class, () -> reader.readConvention(30, 1)); // no convention
         assertThrows(BondException.class, () -> reader.readBond(999, 1));
     }
