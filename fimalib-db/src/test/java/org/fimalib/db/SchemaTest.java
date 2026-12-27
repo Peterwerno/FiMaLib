@@ -113,6 +113,7 @@ class SchemaTest {
         run("roles-1.10.0.sql");
         run("schema-1.11.0.sql");
         run("schema-1.12.0.sql");
+        run("schema-1.13.0.sql");
     }
 
     /** Older imports put the first payment from the Bundesbank into the leg of the Finanzagentur. */
@@ -150,7 +151,7 @@ class SchemaTest {
 
     @Test
     void versionIsRecordedForEachDatabase() throws SQLException {
-        assertEquals("data 1.3.0, raw 1.0.0, static 1.12.0, user 1.0.0", query("""
+        assertEquals("data 1.3.0, raw 1.0.0, static 1.13.0, user 1.1.0", query("""
                 SELECT group_concat(concat(pkSchemaName, ' ', fldMajorVersion, '.', fldMinorVersion, '.', fldRelease)
                     ORDER BY pkSchemaName SEPARATOR ', ')
                 FROM fimalib_static.tblVersions"""));
@@ -171,6 +172,7 @@ class SchemaTest {
         assertThrows(SQLException.class, () -> run("schema-1.10.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.11.0.sql"));
         assertThrows(SQLException.class, () -> run("schema-1.12.0.sql"));
+        assertThrows(SQLException.class, () -> run("schema-1.13.0.sql"));
         assertEquals("4", query("SELECT count(*) FROM fimalib_static.tblVersions"));
     }
 
