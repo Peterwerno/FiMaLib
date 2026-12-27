@@ -357,7 +357,7 @@ class ImportTest {
         assertEquals(0L, database.number("SELECT count(*) FROM fimalib_static.tblBonds "
                 + "WHERE fkConventionID IS NULL OR fldSettlementDays IS NOT NULL"));
         new ReferenceData(database); // a second start creates nothing
-        assertEquals(14, count("fimalib_static.tblDataSources"));
+        assertEquals(15, count("fimalib_static.tblDataSources"));
         assertEquals(4, count("fimalib_static.tblCurves"));
         assertEquals(1, count("fimalib_user.tblUsers"));
     }
@@ -388,7 +388,7 @@ class ImportTest {
                 JOIN fimalib_static.tblLicences l ON l.pkLicenceID = x.pkfkLicenceID
                 WHERE s.fldSourceKind = 'public' AND (s.fldURL IS NULL OR s.fldTermsURL IS NULL
                     OR s.fldTermsChecked IS NULL OR l.fldAttribution IS NULL)""";
-        assertEquals(12, count("fimalib_static.tblLicenceSources"));
+        assertEquals(13, count("fimalib_static.tblLicenceSources"));
         assertEquals(0L, database.number(incomplete));
 
         database.rows("UPDATE fimalib_static.tblDataSources SET fldTermsURL = if(fldSourceName LIKE 'Euro%', 'own', NULL)");
@@ -937,6 +937,58 @@ class ImportTest {
         String dump = HISTORYDB + "INSERT INTO `tblusers` VALUES (1,'name');\n";
         assertThrows(IOException.class, () -> imports.run(new HistoryDb(), "historydb", dump.getBytes(StandardCharsets.UTF_8)));
         assertThrows(IOException.class, () -> new HistoryDb().split("CREATE TABLE".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** Invented prices in the format of the lists that were read from the scans. */
+    @Test
+    @Order(23)
+    void exchangeLists() throws Exception {
+        String berlin = """
+                datum,papier_id,papier,gattung,kursart,kurs,kurs_letzter_genannter,einheit,boerse,bruch_unsicher,einheit_beleg,bemerkung
+                1872-05-31,1,Bahn,regular share,bezahlt Geld,120,121.5,per cent,Berliner Börse,nein,gedruckt: pr. Ct.,
+                1872-06-29,1,Bahn,regular share,bezahlt,122.5,122.5,per cent,Berliner Börse,ja,vermutet: keine Angabe,
+                1872-06-29,1,Bahn,regular share,bezahlt,122.5,122.5,per cent,Berliner Börse,nein,gedruckt: pr. Ct.,Kurs per Juli (Termin)
+                1872-06-29,,Neue Bank,regular preferred,Brief,99,99,per share,Berliner Börse,nein,gedruckt: pr. St.,
+                1872-06-29,,Brauerei,,Geld,98,98,per cent,Berliner Börse,nein,gedruckt: pr. Ct.,"Obligation, keine Aktie"
+                1872-06-29,999,Bahn,regular share,Geld,98,98,per cent,Berliner Börse,nein,gedruckt: pr. Ct.,
+                """;
+        assertEquals(Map.of("converted", 4, "failed", 1, "skipped", 2), exchangeLists(berlin));
+        assertEquals("1872-05-31 trade close percentOfNominal 121.5000 final, "
+                + "1872-06-29 trade close percentOfNominal 122.5000 provisional", listPrices("Bahn (A); 'B'"));
+        assertEquals("1872-06-29 ask close perUnit 99.0000 final", listPrices("Neue Bank"));
+        assertEquals("21", text("SELECT fkInstrumentTypeID FROM fimalib_static.tblInstruments WHERE fldDescription = 'Brauerei'"));
+        assertEquals("Hard to read; Unit assumed", text("SELECT max(fldMessage) FROM fimalib_raw.tblRawResults WHERE fldMessage LIKE 'Hard%'"));
+        assertEquals(Map.of("unchanged", 4, "failed", 1, "skipped", 2), exchangeLists(berlin));
+        // The price was read again and is certain now
+        assertEquals(1, exchangeLists(berlin.replace("ja,vermutet", "nein,vermutet")).get("converted"));
+
+        assertEquals(Map.of("converted", 4, "skipped", 2), exchangeLists("""
+                datum,boerse,papier,art,kurs,kurs_weiterer,kursart,kursstand,einheit,unsicher
+                1872-05-31,Wiener Börse,Bahn X,Aktie,350.5,350.8,,"Vorbörse, 2. Depesche",,nein
+                1872-05-31,Wiener Börse,Bahn X,Aktie,351,,,Eröffnung,,nein
+                1872-05-30,Wiener Börse,Bahn X,Aktie,349,,Geld,Schluss,,ja
+                1872-05-31,Wiener Börse,Bahn X (pr medio),Aktie,351,,,Eröffnung,,nein
+                1872-05-31,Zwickauer Börse,Grube,Prioritätsaktie,60,,Brief,ohne Angabe,Thaler je Stück,nein
+                """));
+        assertEquals("1872-05-30 bid close - 349.0000 provisional, 1872-05-31 - open - 351.0000 final, "
+                + "1872-05-31 - price - 350.8000 final Vorbörse, 2. Depesche", listPrices("Bahn X, Wiener Börse"));
+        assertEquals("1872-05-31 ask price perUnit 60.0000 final ohne Angabe", listPrices("Grube, Zwickauer Börse"));
+        assertThrows(IOException.class, () -> exchangeLists("datum,kurs\n1872-05-31,1\n"));
+    }
+
+    private static Map<String, Integer> exchangeLists(String file) throws Exception {
+        return imports.run(new ExchangeLists(), "exchange-lists", file.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String listPrices(String security) throws SQLException {
+        return text("""
+                SELECT group_concat(concat_ws(' ', v.pkValueDate, ifnull(s.fldPriceType, '-'), s.fldMeasure,
+                    ifnull(s.fldQuotation, '-'), round(v.fldValue, 4), v.fldStatus, s.fldSourceKey)
+                    ORDER BY v.pkValueDate, s.fldMeasure SEPARATOR ', ')
+                FROM fimalib_data.tblSeriesValues v JOIN fimalib_data.tblSeries s USING (pkSeriesID)
+                JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = s.fkDataSourceID
+                JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = s.fkInstrumentID
+                WHERE d.fldSourceName LIKE '%read from scans%' AND i.fldDescription = ?""", security);
     }
 
     private static Map<String, Integer> indicators(String code, String countries, String values) throws Exception {

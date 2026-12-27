@@ -455,10 +455,11 @@ class HistoryDb implements Source {
             String correction = share.percent() || publication != ReferenceData.Provider.BBZ
                     || date.isBefore(CORRECTED_FROM) || date.isAfter(CORRECTED_TO) ? null : corrections.get(number("fldshareid"));
             HistoricalStore.Quotation quotation = new HistoricalStore.Quotation(publication, exchange, priceType(annex),
-                    share.percent() || correction != null, share.currency(), correction);
+                    share.percent() || correction != null ? "percentOfNominal" : "perUnit", share.currency(), null,
+                    correction);
             boolean changed = false;
             for (Map.Entry<String, BigDecimal> price : prices.entrySet()) {
-                changed |= store.savePrice(share.id(), quotation, price.getKey(), date, price.getValue(), record.id());
+                changed |= store.savePrice(share.id(), quotation, price.getKey(), date, price.getValue(), null, record.id());
             }
             return Outcome.changed(changed, correction);
         }

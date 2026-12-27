@@ -243,15 +243,26 @@ class Store {
 
     /** Saves a value. If it is null, the stored one is withdrawn. */
     boolean saveValue(long seriesId, LocalDate date, BigDecimal value, UUID rawRecord) throws SQLException {
-        Map<String, Object> stored = database.row("SELECT pkVersion, fldValue FROM fimalib_data.tblSeriesValues "
+        return saveValue(seriesId, date, value, null, rawRecord);
+    }
+
+    /**
+     * Saves a value. A different status alone is a new version, too.
+     *
+     * @param status provisional or final, null for final without comparing it with the stored one
+     */
+    boolean saveValue(long seriesId, LocalDate date, BigDecimal value, String status, UUID rawRecord)
+            throws SQLException {
+        Map<String, Object> stored = database.row("SELECT pkVersion, fldValue, fldStatus FROM fimalib_data.tblSeriesValues "
                 + "WHERE pkSeriesID = ? AND pkValueDate = ? ORDER BY pkVersion DESC LIMIT 1", seriesId, date);
-        if (stored == null ? value == null : same(value, (BigDecimal)stored.get("fldValue"))) {
+        if (stored == null ? value == null : same(value, (BigDecimal)stored.get("fldValue"))
+                && (status == null || status.equals(stored.get("fldStatus")))) {
             return false;
         }
         database.insert("fimalib_data.tblSeriesValues", Row.of("pkSeriesID", seriesId).with("pkValueDate", date)
                 .with("pkVersion", stored == null ? 1 : ((Number)stored.get("pkVersion")).intValue() + 1)
                 .with("fldValue", value).with("fldRecorded", Import.now())
-                .with("fldStatus", value == null ? "withdrawn" : "final")
+                .with("fldStatus", value == null ? "withdrawn" : status == null ? "final" : status)
                 .with("fkRawRecordID", rawRecord).with("fkRunID", runId));
         return true;
     }

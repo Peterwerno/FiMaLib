@@ -72,6 +72,7 @@ public final class Main {
             Map.entry("indicators", new Command(new WorldBankIndicators(), from -> WorldBankIndicators.addresses(), false)),
             Map.entry("eurostat", new Command(new EurostatIndicators(), from -> EurostatIndicators.ADDRESSES, false)),
             Map.entry("historydb", new Command(new HistoryDb(), from -> List.of(), false)),
+            Map.entry("exchange-lists", new Command(new ExchangeLists(), from -> List.of(), false)),
             Map.entry("shares", new Command(new Shares(), from -> List.of(), false)));
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
@@ -100,6 +101,7 @@ public final class Main {
                       eurostat               government debt and monthly inflation of European countries
                       shares <file>          own list, prices or events of shares, indices and futures
                       historydb <file>       historical prices of the Berlin exchange, dump of historydb without tblusers
+                      exchange-lists <file>  historical prices read from scans, after historydb
                     Environment: FIMALIB_DB_URL, FIMALIB_DB_USER, FIMALIB_DB_PASSWORD, FIMALIB_ARCHIVE (optional),
                       FIMALIB_USER_ID (your number in tblUsers, only for a file or address of your own)""");
             System.exit(2);

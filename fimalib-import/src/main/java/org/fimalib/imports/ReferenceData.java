@@ -85,6 +85,8 @@ class ReferenceData {
         CUSIP("CUSIP", null, null),
         HISTORYDB("historydb.werno.com, transcribed by hand", null, null),
         BBZ("Berliner Börsen-Zeitung, transcribed by hand", null, null),
+        BBZ_SCANS("Berliner Börsen-Zeitung, read from scans of the Staatsbibliothek zu Berlin (ZEFYS)",
+                "https://zefys.staatsbibliothek-berlin.de/", null),
         SALING("Saling, Die Börsen-Papiere, 1870/71, transcribed by hand", null, null),
         OWN("Own share data", null, null);
 
@@ -100,7 +102,7 @@ class ReferenceData {
 
         /** Data that the user provides, without terms of a website. */
         boolean own() {
-            return this == OWN || this == HISTORYDB || this == BBZ || this == SALING;
+            return this == OWN || this == HISTORYDB || this == BBZ || this == BBZ_SCANS || this == SALING;
         }
     }
 
@@ -248,7 +250,7 @@ class ReferenceData {
         licence(Provider.OWN, "Own share data, internal use", false, null,
                 "Check the terms of the provider the data comes from before giving access to a group.",
                 "display", "calculate");
-        for (Provider provider : List.of(Provider.HISTORYDB, Provider.BBZ, Provider.SALING)) {
+        for (Provider provider : List.of(Provider.HISTORYDB, Provider.BBZ, Provider.BBZ_SCANS, Provider.SALING)) {
             licence(provider, provider.title + ", internal use", false, "Source: " + provider.title,
                     "The administrator decides who has access and whether the data is published.", "display", "calculate");
         }

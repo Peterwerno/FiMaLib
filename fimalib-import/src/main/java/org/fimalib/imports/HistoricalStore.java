@@ -30,7 +30,7 @@ import java.util.UUID;
 
 /**
  * Writes shares, prices and events from the time before there were identifiers
- * and ISO currencies. Shares are recognised by their number in historydb.
+ * and ISO currencies. Shares of historydb are recognised by their number there.
  */
 class HistoricalStore {
 
@@ -84,7 +84,7 @@ class HistoricalStore {
      */
     Saved saveCompany(long key, String name, String legalName, LocalDate founded, String city, Long sector,
             UUID rawRecord) throws SQLException {
-        Saved company = saveInstrument("company/" + key, ReferenceData.TYPE_LEGAL_ENTITY, name);
+        Saved company = saveInstrument("historydb/company/" + key, ReferenceData.TYPE_LEGAL_ENTITY, name);
         long id = company.id();
         boolean changed = company.changed() | save("fimalib_static.tblLegalEntities", null,
                 Row.of("pkfkInstrumentID", id).with("pkfkDataSourceID", sourceId),
@@ -154,7 +154,7 @@ class HistoricalStore {
     /** Saves a share. The nominal value is unknown. */
     Saved saveShare(long key, String name, long company, boolean preferred, Long currency, UUID rawRecord)
             throws SQLException {
-        Saved share = saveInstrument("share/" + key, ReferenceData.TYPE_SHARE, name);
+        Saved share = saveInstrument("historydb/share/" + key, ReferenceData.TYPE_SHARE, name);
         boolean changed = share.changed() | save("fimalib_static.tblInstrumentCodes", "pkCodeID",
                 Row.of("fkInstrumentCodeTypeID", references.codeType(STATIC)).with("fldCode", Long.toString(key)),
                 Row.of("fkInstrumentID", share.id()), rawRecord).changed()
@@ -165,47 +165,75 @@ class HistoricalStore {
         return new Saved(share.id(), changed);
     }
 
+    /** Returns the number of a share of historydb, or null if it was not imported. */
+    Long findShare(long key) throws SQLException {
+        return find("historydb/share/" + key);
+    }
+
+    /**
+     * Saves a security that has neither a number nor a known issuer. It is
+     * recognised by its key. Bonds get no terms, because the lists do not have them.
+     *
+     * @param shareClass common, preferred or null, only for shares
+     */
+    Saved saveSecurity(String key, String name, boolean bond, String shareClass, UUID rawRecord) throws SQLException {
+        Saved security = saveInstrument(key, bond ? ReferenceData.TYPE_BOND : ReferenceData.TYPE_SHARE, name);
+        boolean changed = security.changed();
+        if (!bond) {
+            changed |= save("fimalib_static.tblShares", null, Row.of("pkfkInstrumentID", security.id())
+                    .with("pkfkDataSourceID", references.id(ReferenceData.Provider.BBZ_SCANS)),
+                    Row.of("fldShareClass", shareClass), rawRecord).changed();
+        }
+        return new Saved(security.id(), changed);
+    }
+
     /**
      * How a price was quoted.
      *
      * @param provider the publication
      * @param venue the name of the exchange
      * @param priceType trade, bid, ask or null if it is not clear
-     * @param percent true for percent of the nominal value, false for an amount per share
+     * @param unit percentOfNominal, perUnit for an amount per share, or null if the publication does not state it
+     * @param time the time of the price in the words of the publication, or null for the prices of the whole day
      * @param correction what was corrected in the quotation, or null
      */
-    record Quotation(ReferenceData.Provider provider, String venue, String priceType, boolean percent, Long currency,
-            String correction) {
+    record Quotation(ReferenceData.Provider provider, String venue, String priceType, String unit, Long currency,
+            String time, String correction) {
     }
 
     /**
      * Saves a price. A different value for a known date becomes a new version.
      *
-     * @param measure open, high, low or close
+     * @param measure open, high, low, close, or price for any other time
+     * @param status provisional, final or null, see {@link Store#saveValue}
      * @return true if something was written
      */
-    boolean savePrice(long share, Quotation quotation, String measure, LocalDate date, BigDecimal value,
-            UUID rawRecord) throws SQLException {
+    boolean savePrice(long security, Quotation quotation, String measure, LocalDate date, BigDecimal value,
+            String status, UUID rawRecord) throws SQLException {
         long source = references.id(quotation.provider());
         long venue = references.venue(quotation.venue(), quotation.venue().equals("OTC") ? "otc" : "exchange");
-        String unit = quotation.percent() ? "percentOfNominal" : "perUnit";
-        String key = share + "/" + source + "/" + venue + "/" + quotation.priceType() + "/" + measure
-                + "/" + unit;
+        String key = security + "/" + source + "/" + venue + "/" + quotation.priceType() + "/" + measure
+                + "/" + quotation.unit() + "/" + quotation.time();
         Long id = series.get(key);
         if (id == null) {
             id = database.number("SELECT pkSeriesID FROM fimalib_data.tblSeries WHERE fkInstrumentID = ? "
                     + "AND fkDataSourceID = ? AND fkVenueID = ? AND fldPriceType <=> ? AND fldMeasure = ? "
-                    + "AND fldQuotation = ?", share, source, venue, quotation.priceType(), measure, unit);
+                    + "AND fldQuotation <=> ? AND fldSourceKey <=> ?", security, source, venue, quotation.priceType(),
+                    measure, quotation.unit(), quotation.time());
         }
         if (id == null) {
-            id = database.insert("fimalib_data.tblSeries", Row.of("fkInstrumentID", share).with("fkVenueID", venue)
-                    .with("fldSeriesName", "Share price, " + quotation.venue()).with("fkDataSourceID", source)
-                    .with("fldPriceType", quotation.priceType()).with("fldQuotation", unit)
-                    .with("fldMeasure", measure).with("fldFrequency", "daily").with("fldUnit", unit)
+            id = database.insert("fimalib_data.tblSeries", Row.of("fkInstrumentID", security).with("fkVenueID", venue)
+                    .with("fldSeriesName", "Share price, " + quotation.venue()
+                            + (quotation.time() == null ? "" : ", " + quotation.time()))
+                    .with("fkDataSourceID", source)
+                    .with("fldPriceType", quotation.priceType()).with("fldQuotation", quotation.unit())
+                    .with("fldMeasure", measure).with("fldFrequency", "daily")
+                    .with("fldUnit", quotation.unit() == null ? "amount" : quotation.unit())
+                    .with("fldSourceKey", quotation.time())
                     .with("fkCurrencyID", quotation.currency()).with("fldParameters", quotation.correction()));
         }
         series.put(key, id);
-        return store.saveValue(id, date, value, rawRecord);
+        return store.saveValue(id, date, value, status, rawRecord);
     }
 
     /**
@@ -221,9 +249,14 @@ class HistoricalStore {
                 .changed();
     }
 
+    private Long find(String key) throws SQLException {
+        return database.number("SELECT pkInstrumentID FROM fimalib_static.tblInstruments WHERE fldUUID = ?",
+                ReferenceData.uuid(key));
+    }
+
     private Saved saveInstrument(String key, int type, String name) throws SQLException {
         return save("fimalib_static.tblInstruments", "pkInstrumentID",
-                Row.of("fldUUID", ReferenceData.uuid("historydb/" + key)),
+                Row.of("fldUUID", ReferenceData.uuid(key)),
                 Row.of("fkInstrumentTypeID", type).with("fldDescription", name).with("fldOrigin", "local")
                         .with("fldStatus", "active"), null);
     }
