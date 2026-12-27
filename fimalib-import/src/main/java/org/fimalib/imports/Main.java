@@ -71,6 +71,7 @@ public final class Main {
             Map.entry("us-curve", new Command(new TreasuryCurve(), TreasuryCurve::addresses, true)),
             Map.entry("indicators", new Command(new WorldBankIndicators(), from -> WorldBankIndicators.addresses(), false)),
             Map.entry("eurostat", new Command(new EurostatIndicators(), from -> EurostatIndicators.ADDRESSES, false)),
+            Map.entry("historydb", new Command(new HistoryDb(), from -> List.of(), false)),
             Map.entry("shares", new Command(new Shares(), from -> List.of(), false)));
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
@@ -82,7 +83,7 @@ public final class Main {
     public static void main(String[] args) throws IOException, InterruptedException, SQLException {
         boolean treasury = args.length > 0 && args[0].equals("us-auctions");
         if (args.length < 1 || args.length > 2 || !treasury && !COMMANDS.containsKey(args[0])
-                || args[0].equals("shares") && args.length < 2) {
+                || List.of("shares", "historydb").contains(args[0]) && args.length < 2) {
             System.err.println("""
                     Usage: Main <command> [file, address or date]
                       bunds                  outstanding German government securities
@@ -98,6 +99,7 @@ public final class Main {
                       indicators             GDP, inflation and other indicators of all countries, World Bank
                       eurostat               government debt and monthly inflation of European countries
                       shares <file>          own list, prices or events of shares, indices and futures
+                      historydb <file>       historical prices of the Berlin exchange, dump of historydb without tblusers
                     Environment: FIMALIB_DB_URL, FIMALIB_DB_USER, FIMALIB_DB_PASSWORD, FIMALIB_ARCHIVE (optional),
                       FIMALIB_USER_ID (your number in tblUsers, only for a file or address of your own)""");
             System.exit(2);

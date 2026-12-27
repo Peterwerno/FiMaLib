@@ -91,7 +91,7 @@ public class MarketDataTest {
         installed = true;
         for (String name : List.of("db/schema-1.0.0", "db/schema-1.1.0", "db/schema-1.2.0", "db/schema-1.3.0",
                 "db/schema-1.4.0", "db/schema-1.5.0", "marketdata/sample", "db/schema-1.6.0", "db/schema-1.7.0", "db/schema-1.8.0",
-                "db/schema-1.9.0", "db/schema-1.10.0", "db/schema-1.11.0", "db/schema-1.12.0", "db/schema-1.13.0", "db/schema-1.14.0",
+                "db/schema-1.9.0", "db/schema-1.10.0", "db/schema-1.11.0", "db/schema-1.12.0", "db/schema-1.13.0", "db/schema-1.14.0", "db/schema-1.15.0",
                 "marketdata/sample-inflation")) {
             try (InputStream in = MarketDataTest.class.getResourceAsStream("/org/fimalib/" + name + ".sql")) {
                 String script = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("(?m)^--.*$", "");
@@ -1463,6 +1463,29 @@ public class MarketDataTest {
         // Shares need no quotation
         assertEquals(108.0, run(1, "2026-01-12", null, "<variable name='x' type='double' value='0'/>"
                 + "<quote of='30' into='x'/><out name='x' value='x'/>").get("x"));
+    }
+
+    /** Historical shares with prices and dividends in percent of the nominal value. */
+    @Test
+    public void testSharesInPercentOfNominal() throws SQLException {
+        execute("UPDATE fimalib_data.tblSeries SET fldQuotation = 'percentOfNominal' WHERE fkInstrumentID = 30 AND fldMeasure = 'close'");
+        try {
+            assertPrices(List.of(100.0, 102.0, 101.0, 105.0, 103.0, 108.0), adjusted(30, "returns='`price`'"));
+            assertFails("has no time series close", () -> run(1, "2026-01-12", null, "<variable name='x' type='double' value='0'/>"
+                    + "<quote of='30' into='x'/><out name='x' value='x'/>"));
+            assertEquals(108.0, run(1, "2026-01-12", null, "<variable name='x' type='double' value='0'/>"
+                    + "<quote of='30' quotation='`percentOfNominal`' into='x'/><out name='x' value='x'/>").get("x"));
+            execute("""
+                    INSERT INTO fimalib_static.tblInstrumentEvents (fkInstrumentID, fldEventType, fldEffective, fldValue, fldValueUnit, fkDataSourceID)
+                    SELECT 30, 'dividend', '2026-01-08', 8, 'percentOfNominal', fkDataSourceID FROM fimalib_data.tblSeries
+                    WHERE fkInstrumentID = 30 AND fldMeasure = 'close' LIMIT 1""");
+            assertFails("cannot be reinvested", () -> adjusted(30, ""));
+            assertPrices(List.of(100.0, 102.0, 101.0, 105.0, 103.0, 108.0), adjusted(30, "returns='`price`'"));
+        }
+        finally {
+            execute("DELETE FROM fimalib_static.tblInstrumentEvents WHERE fkInstrumentID = 30 AND fldValueUnit = 'percentOfNominal'");
+            execute("UPDATE fimalib_data.tblSeries SET fldQuotation = 'perUnit' WHERE fkInstrumentID = 30 AND fldMeasure = 'close'");
+        }
     }
 
     /** The same numbers as in ReturnAnalysisTest. */

@@ -53,6 +53,11 @@ class Store {
         this.runId = runId;
     }
 
+    /** Returns a store for shares that were traded before there were identifiers. */
+    HistoricalStore historical() {
+        return new HistoricalStore(database, references, runId, this);
+    }
+
     /** Returns the number of a bond, or null if it is unknown. */
     Long findBond(ReferenceData.Provider codeType, String code) throws SQLException {
         Long id = bonds.get(code);
@@ -237,7 +242,7 @@ class Store {
     }
 
     /** Saves a value. If it is null, the stored one is withdrawn. */
-    private boolean saveValue(long seriesId, LocalDate date, BigDecimal value, UUID rawRecord) throws SQLException {
+    boolean saveValue(long seriesId, LocalDate date, BigDecimal value, UUID rawRecord) throws SQLException {
         Map<String, Object> stored = database.row("SELECT pkVersion, fldValue FROM fimalib_data.tblSeriesValues "
                 + "WHERE pkSeriesID = ? AND pkValueDate = ? ORDER BY pkVersion DESC LIMIT 1", seriesId, date);
         if (stored == null ? value == null : same(value, (BigDecimal)stored.get("fldValue"))) {
@@ -648,7 +653,7 @@ class Store {
     }
 
     /** Rounds to the precision of the database, otherwise every import would find a difference. */
-    private static BigDecimal round(BigDecimal value) {
+    static BigDecimal round(BigDecimal value) {
         return value.setScale(12, RoundingMode.HALF_UP);
     }
 
@@ -676,7 +681,7 @@ class Store {
         return id;
     }
 
-    private static boolean same(BigDecimal a, BigDecimal b) {
+    static boolean same(BigDecimal a, BigDecimal b) {
         return a == null || b == null ? Objects.equals(a, b) : a.compareTo(b) == 0;
     }
 }
