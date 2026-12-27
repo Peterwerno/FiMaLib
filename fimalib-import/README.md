@@ -43,6 +43,36 @@ For a file or address of your own, also set `FIMALIB_USER_ID` to your number in 
 
 If `FIMALIB_ARCHIVE` is set to a directory, the original files are kept there.
 
+## Regular imports on a server
+
+The scripts in [`server`](server) install the imports on a Linux server with MariaDB for a single user, `fimalib`. Everything is in the directory `import` of this user, which nobody else can read, including Java. Nothing is installed for other users.
+
+    mvn package
+    fimalib-import/server/package.sh /tmp        # creates fimalib-import.tar.gz, copy it to the server
+
+Then as root on the server, in the unpacked directory:
+
+| Step | What it does |
+| --- | --- |
+| `bash setup.sh check` | Shows what is in place, changes nothing |
+| `bash setup.sh program` | Copies the program, downloads the latest Java 21 (Eclipse Temurin) and compares its checksum. Also for updates |
+| `bash setup.sh database` | Backs up the databases to `/root` and creates the account `fimalib_import` with the role `fimalib_app`. Its password is only in `import/database.conf` |
+| `bash setup.sh test` | Runs the daily imports once |
+| `bash setup.sh schedule <mail>` | Adds the times to the crontab of the user and sends a test mail |
+| `bash setup.sh stop` | Ends the regular imports, deletes nothing |
+
+| When | Imports |
+| --- | --- |
+| Daily, 7:30 | `bund-auctions`, `bund-prices`, `bund-curve`, `ecb-curves`, `us-curve` |
+| Daily, 19:30 | `bund-prices` again, because the file has the last business day only |
+| Saturday, 9:00 | `bunds`, `us-auctions` of the last 200 days |
+| 25th of the month, 10:00 | `bund-index`, `eurostat`, `indicators`, update of Java, report by mail |
+
+- **Mails** are sent if an import has failed three times within 20 minutes, if more records could not be imported than last time, or if a source has nothing new for 7 days (US auctions: 21 days). The monthly report always comes. If it is missing, mails or imports do not work.
+- **Logs** are in `import/log`, one file for each month. The original files are in `import/archive`.
+- **Missed days:** Only `bund-prices` cannot be repeated later. Import the monthly file of the Bundesbank instead.
+- The databases are not backed up regularly.
+
 ## How it works
 
 1. **Bronze:** The file is split into records, which are stored unchanged in `fimalib_raw`.
