@@ -22,7 +22,7 @@ package org.fimalib.imports;
  * Result of the conversion of a raw record, see tblRawResults.
  *
  * @param status converted, unchanged, skipped or failed
- * @param message the reason if the record was skipped or failed
+ * @param message the reason if the record was skipped or failed, or a note
  */
 record Outcome(String status, String message) {
 
@@ -42,5 +42,10 @@ record Outcome(String status, String message) {
 
     static Outcome changed(boolean changed) {
         return changed ? CONVERTED : UNCHANGED;
+    }
+
+    /** The same with a note, e.g. that a mistake of the source was corrected. */
+    static Outcome changed(boolean changed, String note) {
+        return new Outcome(changed(changed).status, note);
     }
 }
