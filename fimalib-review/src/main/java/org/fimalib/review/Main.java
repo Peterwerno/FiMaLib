@@ -161,10 +161,10 @@ public final class Main {
     }
 
     private static String flagged(ReviewStore store, Selection selection, LocalDate from, LocalDate to) throws SQLException {
-        List<String> rows = new ArrayList<>(List.of("selection\tname\tdate\tvalue\tquality\tfinding"));
+        List<String> rows = new ArrayList<>(List.of("selection\tname\tdate\tvalue\tsource\tquality\tfinding"));
         store.read(selection, (object, entries) -> entries.stream().filter(entry -> entry.flagged() && inPeriod(entry, from, to))
                 .forEach(entry -> rows.add(String.join("\t", object.key(), object.name(), entry.date().toString(), format(entry.values()),
-                        LEVELS.get(entry.quality()), entry.finding() == null ? "" : entry.finding()))));
+                        object.source(), LEVELS.get(entry.quality()), entry.finding() == null ? "" : entry.finding()))));
 
         return String.join("\n", rows);
     }
@@ -176,10 +176,10 @@ public final class Main {
         }
         List<String> rows = new ArrayList<>();
         store.read(selection, (object, entries) -> {
-            rows.add(object.name() + ", " + object.source() + ", " + object.unit());
-            rows.add("date\tversion\tvalue\tstatus\tquality\tapproved before\trecorded\tby\treviewed by\tfinding");
+            rows.add(object.name() + ", " + object.unit());
+            rows.add("date\tversion\tvalue\tsource\tstatus\tquality\tapproved before\trecorded\tby\treviewed by\tfinding");
             entries.stream().filter(entry -> inPeriod(entry, from, to)).forEach(entry -> rows.add(String.join("\t", entry.date().toString(),
-                    String.valueOf(entry.version()), format(entry.values()), entry.status(), entry.withdrawn() ? "" : LEVELS.get(entry.quality()),
+                    String.valueOf(entry.version()), format(entry.values()), object.source(), entry.status(), entry.withdrawn() ? "" : LEVELS.get(entry.quality()),
                     entry.approved() == null ? "" : format(entry.approved()), entry.recorded().toString(), format(entry.recorder()), format(entry.decision()),
                     entry.finding() == null ? "" : entry.finding())));
         });

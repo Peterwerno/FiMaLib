@@ -313,11 +313,11 @@ public class ReviewStoreTest {
         String state = overview.substring(overview.indexOf("State: ") + 7);
 
         String flagged = Main.run(connection, 1, "flagged", "all");
-        assertTrue(flagged.contains("series:1\tPublic price\t2026-03-05\t150\tsilver\tjump from 100"), flagged);
+        assertTrue(flagged.contains("series:1\tPublic price\t2026-03-05\t150\tPublic\tsilver\tjump from 100"), flagged);
         assertEquals("4 values approved\n1 left out, conspicuous: see flagged", Main.run(connection, 1, "approve", "series:1", state));
         assertEquals("1 values approved", Main.run(connection, 1, "approve-flagged", "series:1", state, "2026-03-05", "2026-03-05", "Checked"));
         String show = Main.run(connection, 1, "show", "series:1", "2026-03-05", "2026-03-05");
-        assertTrue(show.contains("2026-03-05\t1\t150\tfinal\tgold\t\t2026-03-10T10:01\timport\tuser 1\tjump from 100"), show);
+        assertTrue(show.contains("2026-03-05\t1\t150\tPublic\tfinal\tgold\t\t2026-03-10T10:01\timport\tuser 1\tjump from 100"), show);
         assertFalse(show.contains("2026-03-04"), show);
         assertFalse(Main.run(connection, 1, "flagged", "all").contains("2026-03-05"));
 
