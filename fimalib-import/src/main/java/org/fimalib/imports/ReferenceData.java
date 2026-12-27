@@ -82,6 +82,9 @@ class ReferenceData {
         EUROSTAT("Eurostat", "https://ec.europa.eu/eurostat", "https://ec.europa.eu/eurostat/help/copyright-notice"),
         ISIN("ISIN", null, null),
         CUSIP("CUSIP", null, null),
+        HISTORYDB("historydb.werno.com, transcribed by hand", null, null),
+        BBZ("Berliner Börsen-Zeitung, transcribed by hand", null, null),
+        SALING("Saling, Die Börsen-Papiere, 1870/71, transcribed by hand", null, null),
         OWN("Own share data", null, null);
 
         final String title;
@@ -92,6 +95,11 @@ class ReferenceData {
             this.title = title;
             this.url = url;
             this.termsUrl = termsUrl;
+        }
+
+        /** Data that the user provides, without terms of a website. */
+        boolean own() {
+            return this == OWN || this == HISTORYDB || this == BBZ || this == SALING;
         }
     }
 
@@ -112,9 +120,9 @@ class ReferenceData {
         for (Provider provider : Provider.values()) {
             providers.put(provider, find("fimalib_static.tblDataSources", "pkDataSourceID",
                     Row.of("fldSourceName", provider.title), Row
-                            .of("fldSourceKind", provider == Provider.OWN ? "own" : "public")
+                            .of("fldSourceKind", provider.own() ? "own" : "public")
                             .with("fldURL", provider.url).with("fldTermsURL", provider.termsUrl)
-                            .with("fldTermsChecked", provider == Provider.OWN ? null
+                            .with("fldTermsChecked", provider.own() ? null
                                     : provider == Provider.WORLD_BANK || provider == Provider.EUROSTAT
                                             ? LocalDate.of(2026, 12, 26) : TERMS_CHECKED).with("fldActive", true)));
             // Older versions did not store the address of the terms.
@@ -129,6 +137,9 @@ class ReferenceData {
         }
         codeTypes.put(Provider.OWN, find("fimalib_static.tblInstrumentCodeTypes", "pkInstrumentCodeTypeID",
                 Row.of("fldInstrumentCodeTypeName", "Own code"), Row.of("fkDataSourceID", id(Provider.OWN))));
+        codeTypes.put(Provider.HISTORYDB, find("fimalib_static.tblInstrumentCodeTypes", "pkInstrumentCodeTypeID",
+                Row.of("fldInstrumentCodeTypeName", "Number in historydb"),
+                Row.of("fkDataSourceID", id(Provider.HISTORYDB))));
         createLicences();
         createInstruments();
         userId = find("fimalib_user.tblUsers", "pkUserID",
@@ -166,6 +177,19 @@ class ReferenceData {
                 "fimalib_static.tblCurrencies", Row.of("fldISOCode", code).with("fldDecimals", decimals)
                         .with("fldSubunits", BigDecimal.TEN.pow(decimals)));
         return instrument(code);
+    }
+
+    /** Returns the number of a currency that existed before ISO 4217 and creates it if it is missing. */
+    long historicalCurrency(String key, String name, Integer subunits) throws SQLException {
+        String code = "historical/" + key;
+        create("currency/" + code, code, TYPE_CURRENCY, name, "fimalib_static.tblCurrencies",
+                Row.of("fldSubunits", subunits));
+        return instrument(code);
+    }
+
+    /** Returns the number of a venue without MIC and creates it if it is missing. */
+    long venue(String name, String kind) throws SQLException {
+        return find("fimalib_static.tblVenues", "pkVenueID", Row.of("fldVenueName", name), Row.of("fldVenueKind", kind));
     }
 
     /** Returns the number of a market convention that is shipped with the schema. */
@@ -223,6 +247,10 @@ class ReferenceData {
         licence(Provider.OWN, "Own share data, internal use", false, null,
                 "Check the terms of the provider the data comes from before giving access to a group.",
                 "display", "calculate");
+        for (Provider provider : List.of(Provider.HISTORYDB, Provider.BBZ, Provider.SALING)) {
+            licence(provider, provider.title + ", internal use", false, "Source: " + provider.title,
+                    "The administrator decides who has access and whether the data is published.", "display", "calculate");
+        }
         // ISIN and CUSIP have no licence on purpose: their use has not been clarified.
     }
 

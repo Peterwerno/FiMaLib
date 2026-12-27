@@ -220,6 +220,7 @@ The German bonds need the imports `bunds`, `bunds-history` and then `bund-index`
 - **Choose a suitable index.** A price index such as the EURO STOXX 50 contains no dividends. Compared with total returns, alpha is then too high by about the dividend yield of the index. The DAX contains them.
 - **Closing times:** if the markets close at different times, daily correlation and beta are too low. Weekly returns reduce this.
 - **Currencies** are not converted, each return is in the currency of its prices. The currency of the dividends must be that of the prices.
+- **Percent of the nominal value:** [Historical shares](../fimalib-import/README.md#historical-prices) were quoted this way. Their dividends in percent cannot be reinvested, use `returns="'price'"`.
 - **Alpha is uncertain.** Look at `alphaError` before using it.
 
 ### Portfolios

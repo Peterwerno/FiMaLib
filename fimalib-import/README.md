@@ -16,6 +16,7 @@ Imports German and US government bonds, yield curves and economic indicators of 
 | `us-curve [date]` | US Treasury | Par curve, daily since 1990. Always whole years |
 | `indicators` | World Bank | [GDP, inflation and 35 other indicators](#economic-indicators) of all countries, yearly since 1960 |
 | `eurostat` | Eurostat | [Government debt, deficit and monthly inflation](#debt-and-inflation-in-europe) of European countries |
+| `historydb <file>` | Own file | [Historical prices](#historical-prices) of the Berlin exchange from 1857 to 1872 |
 | `shares <file>` | Own file | List, prices, or dividends and splits of [shares, indices and futures](#own-share-data) |
 
 ## Usage
@@ -35,7 +36,7 @@ The indicators need schema 1.10.0 and do not depend on the other imports either.
 
 `eurostat` needs schema 1.12.0. Once a month is enough: consumer prices are published around the middle of the month, quarterly debt in January, April, July and October, yearly debt in April and October. `bund-index` is also run once a month, after the consumer prices were published. It needs schema 1.14.0 and completes the bonds of `bunds` and `bunds-history`, so run it after them.
 
-All commands except `us-auctions` and `shares` accept a file or an address instead of the default. `bund-prices` also reads the monthly files of the Bundesbank ("Kurse und Renditen börsennotierter Bundeswertpapiere"), which contain all days of a month.
+All commands except `us-auctions`, `shares` and `historydb` accept a file or an address instead of the default. `bund-prices` also reads the monthly files of the Bundesbank ("Kurse und Renditen börsennotierter Bundeswertpapiere"), which contain all days of a month.
 
 For a file or address of your own, also set `FIMALIB_USER_ID` to your number in `tblUsers`. FiMaLib records who provided the values, because another person has to [approve](../fimalib-review/README.md) them, unless you have the right to do this alone.
 
@@ -160,6 +161,30 @@ German inflation linked bonds depend on the **unrevised** consumer prices of the
 ```sql
 INSERT INTO fimalib_static.tblLicenceGroups (pkfkLicenceID, pkGroupID)
 SELECT pkLicenceID, 1 FROM fimalib_static.tblLicences WHERE fldLicenceName = 'Own share data, internal use'; -- 1 = number of the group
+```
+
+## Historical prices
+
+`historydb` reads a dump of the database of historydb.werno.com: prices from 1857 to 1872 that were transcribed by hand from the Berliner Börsen-Zeitung and from Saling, *Die Börsen-Papiere* (1870/71). It needs schema 1.15.0.
+
+The dump must not contain the accounts of the website, otherwise the import refuses it. Create it without them, or remove them from an existing dump:
+
+    mariadb-dump --single-transaction --ignore-table=historydb.tblusers historydb > historydb.sql
+    sed '/^INSERT INTO `tblusers`/,/;$/d' old.sql > historydb.sql
+
+- **Percent of the nominal value:** Most shares were quoted this way. Their series have the quotation `percentOfNominal`, the others `perUnit` in the currency of the time. The nominal value is not in the source, so amounts per share cannot be calculated. In scripts, `quote` needs `quotation="'percentOfNominal'"` for them.
+- **Price types:** *bezahlt* (bez) is `trade`, also with an addition such as *bez G*. *Brief* (B) is `ask`, *Geld* (G) is `bid`. A share has a series for each. Where the addition is missing or not clear, the series has no price type. The complete addition is in the raw data.
+- **Close** is the price as it was transcribed. For an addition such as *a 141 a 142 bez*, this seems to be the first price of the day, and the later ones are in the raw data only.
+- **Sources:** Every series has the publication as its source, and its exchange as the venue. Companies, shares and events have `historydb.werno.com, transcribed by hand`, because historydb has no publication for them.
+- **Dividends** are in percent of the nominal value. The date is that of the payment, the ex date is unknown. Interest for the current year, mostly 4%, was often paid on top of the price. Total returns can therefore not be calculated, use `returns="'price'"`.
+- **Currencies** were never checked at the source. Without one of its own, a share gets the default currency of its company.
+- **Countries** are not imported. Many issuers are not German, and states such as Prussia are not in `tblCountries`.
+- **Not converted:** commodities, precious metals, exchange and interest rates, and prices for a later delivery. They are in the raw data and `skipped`.
+- **Access:** Nobody has access until an administrator adds a group to the licences, whose names end with `transcribed by hand, internal use`:
+
+```sql
+INSERT INTO fimalib_static.tblLicenceGroups (pkfkLicenceID, pkGroupID)
+SELECT pkLicenceID, 1 FROM fimalib_static.tblLicences WHERE fldLicenceName LIKE '%transcribed by hand, internal use'; -- 1 = number of the group
 ```
 
 ## Licences

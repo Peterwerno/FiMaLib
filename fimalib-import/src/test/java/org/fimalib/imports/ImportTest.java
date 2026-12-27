@@ -75,7 +75,8 @@ class ImportTest {
                 + script("schema-1.7.0.sql") + script("schema-1.8.0.sql")
                 + script("schema-1.9.0.sql") + script("schema-1.10.0.sql")
                 + script("schema-1.11.0.sql") + script("schema-1.12.0.sql")
-                + script("schema-1.13.0.sql") + script("schema-1.14.0.sql");
+                + script("schema-1.13.0.sql") + script("schema-1.14.0.sql")
+                + script("schema-1.15.0.sql");
         try (Statement statement = connection.createStatement()) {
             for (String sql : script.replaceAll("(?m)^--.*$", "").split(";\\s*(\\n|$)")) {
                 if (!sql.isBlank()) {
@@ -353,7 +354,7 @@ class ImportTest {
         assertEquals(0L, database.number("SELECT count(*) FROM fimalib_static.tblBonds "
                 + "WHERE fkConventionID IS NULL OR fldSettlementDays IS NOT NULL"));
         new ReferenceData(database); // a second start creates nothing
-        assertEquals(11, count("fimalib_static.tblDataSources"));
+        assertEquals(14, count("fimalib_static.tblDataSources"));
         assertEquals(4, count("fimalib_static.tblCurves"));
         assertEquals(1, count("fimalib_user.tblUsers"));
     }
@@ -384,7 +385,7 @@ class ImportTest {
                 JOIN fimalib_static.tblLicences l ON l.pkLicenceID = x.pkfkLicenceID
                 WHERE s.fldSourceKind = 'public' AND (s.fldURL IS NULL OR s.fldTermsURL IS NULL
                     OR s.fldTermsChecked IS NULL OR l.fldAttribution IS NULL)""";
-        assertEquals(9, count("fimalib_static.tblLicenceSources"));
+        assertEquals(12, count("fimalib_static.tblLicenceSources"));
         assertEquals(0L, database.number(incomplete));
 
         database.rows("UPDATE fimalib_static.tblDataSources SET fldTermsURL = if(fldSourceName LIKE 'Euro%', 'own', NULL)");
@@ -725,6 +726,172 @@ class ImportTest {
                 EurostatIndicators.indicators().stream()).sorted().toList(),
                 database.rows("SELECT fldIndicatorCode FROM fimalib_static.tblIndicators ORDER BY fldIndicatorCode")
                         .stream().map(row -> row.get("fldIndicatorCode")).toList());
+    }
+
+    /** The rows are invented, their form is that of a dump of MariaDB 11.8. */
+    private static final String HISTORYDB = """
+            CREATE TABLE `tblcompanies` (
+              `fldcompanyid` int(11) NOT NULL AUTO_INCREMENT,
+              `fldcompanyname` varchar(255) DEFAULT NULL,
+              `fldfounded` datetime DEFAULT NULL,
+              `fldsectorid` int(11) DEFAULT NULL,
+              `fldlongname` varchar(255) DEFAULT NULL,
+              `fldcity` varchar(255) DEFAULT NULL,
+              `flddefaultcurrencyid` int(11) DEFAULT NULL,
+              PRIMARY KEY (`fldcompanyid`)
+            ) ENGINE=MyISAM;
+            INSERT INTO `tblcompanies` VALUES
+            (1,'Bahn (A); \\'B\\'','1847-01-01 00:00:00',2,'Bahn, A','Köln',1),
+            (2,'Roggen',NULL,3,'','',1);
+            CREATE TABLE `tblcurrencies` (
+              `fldcurrencyid` int(11),
+              `fldcurrency` varchar(255),
+              `flddescription` varchar(255)
+            ) ENGINE=MyISAM;
+            INSERT INTO `tblcurrencies` VALUES
+            (1,'Thlr','Taler'),
+            (2,'Frcs','Francs');
+            CREATE TABLE `tblevents` (
+              `fldshareid` int(11),
+              `fldeventtypeid` int(11),
+              `fldeventstartdate` datetime,
+              `fldeventenddate` datetime,
+              `fldeventdate` datetime,
+              `fldamount` double,
+              `fldfactor` double,
+              `fldpercentage` double
+            ) ENGINE=MyISAM;
+            INSERT INTO `tblevents` VALUES
+            (1,1,'0000-00-00 00:00:00','0000-00-00 00:00:00','1857-02-01 00:00:00',-5000,0.4,NULL),
+            (1,2,'1856-01-01 00:00:00','1857-01-01 00:00:00','1857-05-01 00:00:00',NULL,NULL,8.33333333333333),
+            (1,2,'1857-01-01 00:00:00','1858-01-01 00:00:00','0000-00-00 00:00:00',NULL,NULL,2),
+            (1,4,'0000-00-00 00:00:00','0000-00-00 00:00:00','1847-01-01 00:00:00',NULL,NULL,4);
+            CREATE TABLE `tbleventtypes` (
+              `fldeventtypeid` int(11),
+              `fldevent` varchar(255)
+            ) ENGINE=MyISAM;
+            INSERT INTO `tbleventtypes` VALUES (1,'share issue'),(2,'dividend payment'),(4,'accrued interest');
+            CREATE TABLE `tblexchanges` (
+              `fldexchangeid` int(11),
+              `fldexchangename` varchar(255)
+            ) ENGINE=MyISAM;
+            INSERT INTO `tblexchanges` VALUES (1,'Berliner Börse');
+            CREATE TABLE `tblpriceannexes` (
+              `fldannexid` int(11),
+              `fldannexshort` varchar(32)
+            ) ENGINE=MyISAM;
+            INSERT INTO `tblpriceannexes` VALUES (1,'bez'),(4,'G'),(5,'B'),(10,'-');
+            CREATE TABLE `tblprices` (
+              `fldshareid` int(11),
+              `flddate` datetime,
+              `fldopen` double,
+              `fldhigh` double,
+              `fldlow` double,
+              `fldclose` double,
+              `fldannexid` int(11),
+              `fldannex` varchar(128),
+              `fldexchangeid` int(11),
+              `fldsourceid` int(11)
+            ) ENGINE=MyISAM;
+            INSERT INTO `tblprices` VALUES
+            (1,'1857-04-01 00:00:00',NULL,NULL,NULL,143.5,10,'a 141 a 142 bez',1,1),
+            (1,'1857-04-02 00:00:00',NULL,NULL,NULL,142,5,NULL,1,1),
+            (1,'1857-04-03 00:00:00',NULL,NULL,NULL,141.33333333,NULL,NULL,1,1),
+            (1,'1857-04-04 00:00:00',141,140,141,140,1,NULL,1,1),
+            (1,'1870-12-31 00:00:00',99,101,98,100,1,NULL,1,2),
+            (2,'1857-04-01 00:00:00',NULL,NULL,NULL,41,1,NULL,1,1),
+            (3,'1857-04-01 00:00:00',NULL,NULL,NULL,12.5,4,NULL,1,1),
+            (4,'1857-04-01 00:00:00',NULL,NULL,NULL,140,1,NULL,1,1);
+            CREATE TABLE `tblquotetypes` (
+              `fldquotetypeid` int(11),
+              `fldquotetype` varchar(255)
+            ) ENGINE=MyISAM;
+            INSERT INTO `tblquotetypes` VALUES (1,'per cent'),(2,'per share');
+            CREATE TABLE `tblsectors` (
+              `fldsectorid` int(8),
+              `fldsectorname` varchar(255),
+              `fldparentsectorid` int(11)
+            ) ENGINE=MyISAM;
+            INSERT INTO `tblsectors` VALUES (2,'railroad',4),(4,'transportation',NULL),(38,'agriculturals',36);
+            CREATE TABLE `tblsharecurrencies` (
+              `fldshareid` int(11),
+              `fldcurrencyid` int(11)
+            ) ENGINE=MyISAM;
+            INSERT INTO `tblsharecurrencies` VALUES (3,2);
+            CREATE TABLE `tblshares` (
+              `fldshareid` int(11),
+              `fldcompanyid` int(11),
+              `fldsharetypeid` int(11),
+              `fldquotetypeid` int(11)
+            ) ENGINE=MyISAM;
+            INSERT INTO `tblshares` VALUES (1,1,1,1),(2,2,1,2),(3,1,6,2),(4,1,12,1),(5,9,1,1);
+            CREATE TABLE `tblsharetypes` (
+              `fldsharetypeid` int(11),
+              `fldsharetype` varchar(255)
+            ) ENGINE=MyISAM;
+            INSERT INTO `tblsharetypes` VALUES (1,'regular share'),(6,'lit B'),(12,'1 month');
+            CREATE TABLE `tblsources` (
+              `fldsourceid` int(11),
+              `fldsourceshort` varchar(50)
+            ) ENGINE=MyISAM;
+            INSERT INTO `tblsources` VALUES (1,'BBZ'),(2,'Saling 1870/71');
+            """.replace("(2,'Roggen',NULL,3,", "(2,'Roggen',NULL,38,");
+
+    @Test
+    @Order(21)
+    void historicalSharesAreQuotedInPercent() throws Exception {
+        byte[] file = HISTORYDB.getBytes(StandardCharsets.UTF_8);
+        // Failed: an event without date, high below low, a share of an unknown company
+        Map<String, Integer> first = imports.run(new HistoryDb(), "historydb", file);
+        assertEquals(3, first.get("failed"), first::toString);
+        assertEquals("""
+                Berliner Börsen-Zeitung, transcribed by hand 1857-04-01 trade close percentOfNominal 143.5000 Taler, \
+                Berliner Börsen-Zeitung, transcribed by hand 1857-04-02 ask close percentOfNominal 142.0000 Taler, \
+                Berliner Börsen-Zeitung, transcribed by hand 1857-04-03 - close percentOfNominal 141.3333 Taler, \
+                Saling, Die Börsen-Papiere, 1870/71, transcribed by hand 1870-12-31 trade close percentOfNominal 100.0000 Taler""",
+                historicalPrices("Bahn (A); 'B'"));
+        assertEquals("Berliner Börsen-Zeitung, transcribed by hand 1857-04-01 bid close perUnit 12.5000 Francs",
+                historicalPrices("Bahn (A); 'B', lit B"));
+        assertEquals("accruedInterest 1847-01-01 4.0000 percentOfNominal, capitalChange 1857-02-01 -5000.0000 0.4000 Taler, "
+                + "dividend 1857-05-01 8.3333 percentOfNominal 1856-01-01 1857-01-01", text("""
+                SELECT group_concat(concat_ws(' ', e.fldEventType, e.fldEffective, round(e.fldValue, 4), e.fldValueUnit,
+                    round(e.fldPaidUp, 4), e.fldPeriodStart, e.fldPeriodEnd, c.fldDescription) ORDER BY e.fldEventType SEPARATOR ', ')
+                FROM fimalib_static.tblInstrumentEvents e
+                JOIN fimalib_static.tblInstrumentCodes k ON k.fkInstrumentID = e.fkInstrumentID
+                JOIN fimalib_static.tblInstrumentCodeTypes t ON t.pkInstrumentCodeTypeID = k.fkInstrumentCodeTypeID
+                LEFT JOIN fimalib_static.tblInstruments c ON c.pkInstrumentID = e.fkCurrencyID
+                WHERE t.fldInstrumentCodeTypeName = 'Number in historydb' AND k.fldCode = '1'"""));
+        assertEquals("transportation / railroad, 1847-01-01 Köln Bahn, A", text("""
+                SELECT concat(p.fldSectorName, ' / ', s.fldSectorName, ', ', l.fldFounded, ' ', l.fldCity, ' ', n.fldName)
+                FROM fimalib_static.tblSectorMembers m
+                JOIN fimalib_static.tblSectors s ON s.pkSectorID = m.pkfkSectorID
+                JOIN fimalib_static.tblSectors p ON p.pkSectorID = s.fkParentSectorID
+                JOIN fimalib_static.tblLegalEntities l ON l.pkfkInstrumentID = m.pkfkInstrumentID
+                JOIN fimalib_static.tblInstrumentNames n ON n.fkInstrumentID = m.pkfkInstrumentID"""));
+
+        Map<String, Integer> second = imports.run(new HistoryDb(), "historydb", file);
+        assertEquals(Map.of("failed", 3, "skipped", first.get("skipped"),
+                "unchanged", first.get("converted")), second);
+    }
+
+    private static String historicalPrices(String share) throws SQLException {
+        return text("""
+                SELECT group_concat(concat_ws(' ', d.fldSourceName, v.pkValueDate, ifnull(s.fldPriceType, '-'), s.fldMeasure,
+                    s.fldQuotation, round(v.fldValue, 4), c.fldDescription) ORDER BY v.pkValueDate SEPARATOR ', ')
+                FROM fimalib_data.tblSeriesValues v JOIN fimalib_data.tblSeries s USING (pkSeriesID)
+                JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = s.fkDataSourceID
+                JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = s.fkInstrumentID
+                JOIN fimalib_static.tblInstruments c ON c.pkInstrumentID = s.fkCurrencyID
+                WHERE i.fldDescription = ? AND s.fldMeasure = 'close'""", share);
+    }
+
+    /** The accounts of the website must not get into the raw data. */
+    @Test
+    @Order(22)
+    void accountsAreRejected() {
+        String dump = HISTORYDB + "INSERT INTO `tblusers` VALUES (1,'name');\n";
+        assertThrows(IOException.class, () -> imports.run(new HistoryDb(), "historydb", dump.getBytes(StandardCharsets.UTF_8)));
+        assertThrows(IOException.class, () -> new HistoryDb().split("CREATE TABLE".getBytes(StandardCharsets.UTF_8)));
     }
 
     private static Map<String, Integer> indicators(String code, String countries, String values) throws Exception {

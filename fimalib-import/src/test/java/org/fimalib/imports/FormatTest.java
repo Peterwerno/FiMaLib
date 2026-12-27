@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -82,5 +83,28 @@ class FormatTest {
         String second = Import.newId().toString();
         assertEquals('7', first.charAt(14));
         assertEquals(true, first.compareTo(second) < 0);
+    }
+
+    @Test
+    void additionsOfHistoricalPrices() {
+        for (String trade : List.of("bez", "bez G", "etw bez B", "a 112 bez", "P bz G", "(20%) bez", "etw bez Br")) {
+            assertEquals("trade", HistoryDb.priceType(trade), trade);
+        }
+        for (String ask : List.of("B", "Br excl", "etw Br", "(20%) Br", "br")) {
+            assertEquals("ask", HistoryDb.priceType(ask), ask);
+        }
+        for (String bid : List.of("G", "G excl", "etw G", "Gld excl", "12 G")) {
+            assertEquals("bid", HistoryDb.priceType(bid), bid);
+        }
+        for (String unclear : List.of("X", "T", "-", "48-80", "Br 103.5 G", "bez Q", "v. 61 a 62.25 g. 65.25 bez", "v. 90.25 Q")) {
+            assertNull(HistoryDb.priceType(unclear), unclear);
+        }
+        assertNull(HistoryDb.priceType(null));
+    }
+
+    @Test
+    void rowsOfADump() {
+        assertEquals(Arrays.asList("1", null, "NULL", "a, 'b' (c)", "", "-2.5"),
+                HistoryDb.values("(1,NULL,'NULL','a, \\'b'' (c)','',-2.5)"));
     }
 }

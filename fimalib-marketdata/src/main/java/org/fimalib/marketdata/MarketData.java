@@ -651,7 +651,7 @@ final class MarketData implements AutoCloseable {
             String eventSource, boolean dividends, LocalDate from, LocalDate to) {
         boolean index = this.isIndex(instrument);
         SeriesFilter filter = new SeriesFilter(source, priceType, closing, quality, null, index ? "indexLevel" : "close",
-                index ? null : "perUnit", null, null);
+                index ? null : this.shareQuotation(instrument), null, null);
         List<Series> series = this.findSeries(instrument, filter);
         Series prices = this.match(series, this.rules(filter).get(0));
         TreeMap<LocalDate, Double> values = this.readValues(prices, filter.minQuality(), from, to);
@@ -664,6 +664,16 @@ final class MarketData implements AutoCloseable {
         catch (IllegalArgumentException ex) {
             throw new ScriptException("Instrument " + instrument + ": " + ex.getMessage(), 0, ex);
         }
+    }
+
+    /** Until the 20th century, many shares were quoted in percent of their nominal value. */
+    private String shareQuotation(long instrument) {
+        List<String> found = this.select("""
+                SELECT DISTINCT fldQuotation FROM fimalib_data.tblSeries
+                WHERE fkInstrumentID = ? AND fldMeasure = 'close' AND fldQuotation IN ('perUnit', 'percentOfNominal')""",
+                row -> row.getString(1), instrument);
+
+        return found.equals(List.of("percentOfNominal")) ? "percentOfNominal" : "perUnit";
     }
 
     private boolean isIndex(long instrument) {
@@ -706,6 +716,11 @@ final class MarketData implements AutoCloseable {
                         row.getObject(4, Long.class)), instrument, source, first, last).stream()
                 .filter(event -> dividends || !event.dividend).toList();
         for (Event event : events) {
+            // The price of that time did not fall by the dividend on this date, see README.md of fimalib-import
+            if (event.dividend && event.currency == null) {
+                throw new ScriptException("Instrument " + instrument + ": the dividend of " + event.exDate
+                        + " is in percent of the nominal value and cannot be reinvested, use returns=\"'price'\"");
+            }
             if (event.dividend && !event.currency.equals(currency)) {
                 throw new ScriptException("Instrument " + instrument + ": the dividend of " + event.exDate
                         + " and the prices have different currencies");

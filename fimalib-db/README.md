@@ -26,6 +26,8 @@ The database schema of FiMaLib for MariaDB 10.11 or later, `BondReader`, which r
 | [`schema-1.12.0.sql`](src/main/resources/org/fimalib/db/schema-1.12.0.sql) | Upgrade: consumer prices without tobacco |
 | [`schema-1.13.0.sql`](src/main/resources/org/fimalib/db/schema-1.13.0.sql) | Upgrade: right to approve own data |
 | [`schema-1.14.0.sql`](src/main/resources/org/fimalib/db/schema-1.14.0.sql) | Upgrade: valuation of inflation linked bonds |
+| [`schema-1.15.0.sql`](src/main/resources/org/fimalib/db/schema-1.15.0.sql) | Upgrade: historical shares, sectors |
+| [`roles-1.15.0.sql`](src/main/resources/org/fimalib/db/roles-1.15.0.sql) | Rights of the role on the new tables |
 
 ## Databases
 
@@ -63,14 +65,16 @@ Version 1.0.0 covers government bonds, prices, time series, curves, licences, da
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.12.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.13.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.14.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < schema-1.15.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < roles-1.15.0.sql
 
-To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0. The import `shares` and every script with market data need 1.7.0, portfolios 1.8.0, `<bonds>` in scripts 1.9.0, the import `indicators` 1.10.0, the import `eurostat` 1.12.0, reviews 1.13.0, the imports of bonds and scripts with inflation linked bonds 1.14.0. `BondReader` needs 1.3.0 or later, for inflation linked bonds 1.14.0.
+To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0. The import `shares` and every script with market data need 1.7.0, portfolios 1.8.0, `<bonds>` in scripts 1.9.0, the import `indicators` 1.10.0, the import `eurostat` 1.12.0, reviews 1.13.0, the imports of bonds and scripts with inflation linked bonds 1.14.0, the import `historydb` 1.15.0. `BondReader` needs 1.3.0 or later, for inflation linked bonds 1.14.0.
 
 The first script never drops or overwrites anything. It stops at once if `fimalib_raw` already exists. Check that it was completed:
 
     SELECT * FROM fimalib_static.tblVersions;
 
-This must return four rows, with version 1.14.0 for `static`, 1.3.0 for `data`, 1.1.0 for `user` and 1.0.0 for `raw`. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
+This must return four rows, with version 1.15.0 for `static`, 1.3.0 for `data`, 1.1.0 for `user` and 1.0.0 for `raw`. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
 
 ## Market conventions
 
@@ -227,7 +231,7 @@ The names of portfolios and private contracts are not in `tblInstruments`, becau
 
 - **Append only:** Prices, values, curves, raw data, reviews and bookings are never changed. A booking is cancelled by a second one that refers to it. A correction is a new row with the next version and its own `fldRecorded`. The role `fimalib_app` enforces this.
 - **Quality:** Bronze is the raw data in `fimalib_raw`. Rows in `fimalib_static` and `fimalib_data` are silver, or gold after a review with level 3 in `tblQualityReviews`. A review covers only what was recorded before it, and all versions of the days it names. [fimalib-review](../fimalib-review/README.md) writes the reviews and checks that nobody approves their own values without the right for it, the database does not. Use nothing else to write them.
-- **Dividends and splits** in `tblInstrumentEvents` have no versions. Prices are stored as they were traded, and the events are applied when returns are calculated. A dividend is the gross amount for one share after a split on the same day, a split is the number of new shares for each old one.
+- **Dividends and splits** in `tblInstrumentEvents` have no versions. Prices are stored as they were traded, and the events are applied when returns are calculated. A dividend is the gross amount for one share after a split on the same day, a split is the number of new shares for each old one. A dividend in percent of the nominal value has `fldValueUnit` `percentOfNominal` and no currency.
 - **Sources:** Every price, series, curve state, issuance, bond and issuer refers to a row in `tblDataSources` with its ID, either directly (`fkDataSourceID`) or through its parent row. If the first interest payment of a leg comes from another source than the leg, `fkFirstPaymentSourceID` names it. If several sources describe the same instrument, each has its own row. The name, address and terms of a source are in `tblDataSources`, the credit line is in `tblLicences.fldAttribution`. Instruments, currencies, countries, reference rates and definitions of curves are shared by all sources and have none.
 - **Licences:** A source without a valid licence is not accessible, and a usage without a row is forbidden. The database stores these rules, FiMaLib has to apply them.
 - **References without foreign key:** `tblPriceObservations`, `tblObservationFlags` and `tblSeriesValues` have none, because MariaDB does not support them on partitioned tables. References to users and groups have none either. The import has to check them.
