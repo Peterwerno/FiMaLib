@@ -44,6 +44,7 @@ import org.fimalib.instrument.Bond;
 import org.fimalib.instrument.BondException;
 import org.fimalib.instrument.DiscountBill;
 import org.fimalib.instrument.FixedRateBond;
+import org.fimalib.instrument.InflationLinkedBond;
 import org.fimalib.instrument.MarketConvention;
 import org.fimalib.instrument.MarketRule;
 import org.fimalib.instrument.YieldMethod;
@@ -97,7 +98,7 @@ public class BondReader {
     }
 
     /**
-     * Returns a bond with fixed coupons or a bill. If daycount convention or
+     * Returns a bond with fixed coupons, an inflation linked bond or a bill. If daycount convention or
      * frequency are empty, the convention at the start of interest provides them.
      * Daycount conventions that count business days use the payment calendar of
      * the leg, or the settlement calendar if they come from the convention.
@@ -107,7 +108,7 @@ public class BondReader {
     public Bond readBond(long instrumentId, long sourceId) throws SQLException, BondException {
         String name = "Bond " + instrumentId + " of source " + sourceId;
         try (PreparedStatement statement = prepare("""
-                SELECT l.*, p.fldRateKind, p.fldRate, c.fldISOCode, count(*) OVER () AS fldPeriods,
+                SELECT l.*, p.fldRateKind, p.fldRate, p.fldIndexBase, p.fldIndexLag, c.fldISOCode, count(*) OVER () AS fldPeriods,
                     (SELECT count(*) FROM fimalib_static.tblExerciseRights x WHERE x.fkInstrumentID = l.pkfkInstrumentID
                         AND x.fkDataSourceID = l.pkfkDataSourceID) AS fldRights
                 FROM fimalib_static.tblLegs l
@@ -122,8 +123,8 @@ public class BondReader {
             }
             String kind = result.getString("fldRateKind");
             if (result.getInt("fldPeriods") > 1 || result.getInt("fldRights") > 0
-                    || !kind.equals("fixed") && !kind.equals("zero")) {
-                throw new BondException(name + " is not supported: only fixed coupons without exercise rights");
+                    || !kind.equals("fixed") && !kind.equals("zero") && !kind.equals("inflation")) {
+                throw new BondException(name + " is not supported: only fixed or inflation linked coupons without exercise rights");
             }
             LocalDate start = result.getObject("fldInterestStart", LocalDate.class);
             LocalDate end = result.getObject("fldEndDate", LocalDate.class);
@@ -151,12 +152,35 @@ public class BondReader {
                 return new DiscountBill(currency, start, end, daycount);
             }
             BigDecimal rate = result.getBigDecimal("fldRate");
-            if (rate == null && kind.equals("fixed")) {
+            if (rate == null && !kind.equals("zero")) {
                 throw new BondException(name + " has no coupon rate");
             }
-            return new FixedRateBond(currency, start, result.getObject("fldFirstPayment", LocalDate.class),
+            FixedRateBond bond = new FixedRateBond(currency, start, result.getObject("fldFirstPayment", LocalDate.class),
                     result.getObject("fldLastRegularPayment", LocalDate.class), end,
                     rate == null ? 0 : rate.doubleValue(), frequency, daycount, result.getBoolean("fldEndOfMonth"));
+            return kind.equals("inflation") ? linkToIndex(bond, name, result) : bond;
+        }
+    }
+
+    /** Only this needs schema 1.14.0, so that other bonds can still be read from older installations. */
+    private InflationLinkedBond linkToIndex(FixedRateBond bond, String name, ResultSet leg)
+            throws SQLException, BondException {
+        BigDecimal base = leg.getBigDecimal("fldIndexBase");
+        Integer lag = leg.getObject("fldIndexLag", Integer.class);
+        if (base == null || lag == null) {
+            throw new BondException(name + " has no base index or no lag of the index");
+        }
+        try (PreparedStatement statement = prepare("""
+                SELECT count(*), min(fldIndexed AND fldAmount = 100 AND fldPrice = 100), min(fldMinimumPrice)
+                FROM fimalib_static.tblLegNotionals
+                WHERE pkfkInstrumentID = ? AND pkfkDataSourceID = ? AND pkfkLegNumber = ?""",
+                leg.getLong("pkfkInstrumentID"), leg.getLong("pkfkDataSourceID"), leg.getInt("pkLegNumber"));
+                ResultSet redemption = statement.executeQuery()) {
+            redemption.next();
+            if (redemption.getInt(1) != 1 || !redemption.getBoolean(2)) {
+                throw new BondException(name + " is not supported: only one indexed redemption at 100");
+            }
+            return new InflationLinkedBond(bond, base.doubleValue(), lag, redemption.getDouble(3));
         }
     }
 

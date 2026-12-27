@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Values the German inflation linked bonds. For each bond: price and real yield as they are
+  quoted (without inflation), index ratio, amount to pay per 100 nominal with inflation and
+  accrued interest, and two measures of the inflation the market expects per year:
+  - breakevenPercent: with this inflation, the zero curve gives the price of the bond
+  - breakevenSimplePercent: nominal yield of the nearest ordinary bond minus real yield
+  The sources of prices, index and curve are given for each bond.
+-->
+<script xmlns="https://fimalib.org/ns/script/2" name="German inflation linked bonds">
+  <variable name="tradeDate" type="date" value="date('2026-12-23')" input="true"/>
+  <variable name="curveName" type="string" value="'German government zero curve, Bundesbank'" input="true"/>
+
+  <!-- Greatest difference between the maturities of the two bonds in days -->
+  <variable name="maxDifference" type="int" value="365" input="true"/>
+
+  <variable name="curve" type="int" value="0"/>
+  <variable name="curveSource" type="string" value="''"/>
+  <variable name="ids" type="int[]" value="[]"/>
+  <variable name="names" type="string[]" value="[]"/>
+  <variable name="prices" type="double[]" value="[]"/>
+  <variable name="realYields" type="double[]" value="[]"/>
+  <variable name="indexRatios" type="double[]" value="[]"/>
+  <variable name="amounts" type="double[]" value="[]"/>
+  <variable name="breakevens" type="double[]" value="[]"/>
+  <variable name="simpleBreakevens" type="double[]" value="[]"/>
+  <variable name="nominalBonds" type="string[]" value="[]"/>
+  <variable name="priceSources" type="string[]" value="[]"/>
+  <variable name="indexSources" type="string[]" value="[]"/>
+  <variable name="curveSources" type="string[]" value="[]"/>
+  <variable name="errors" type="string[]" value="[]"/>
+
+  <marketdata tradeDate="tradeDate">
+    <instrument name="curveName" into="curve"/>
+    <curve of="curve" sourceName="curveSource"/>
+    <bonds country="'DE'" currency="'EUR'" kind="'inflation'" into="ids"/>
+    <foreach variable="id" in="ids">
+      <variable name="name" type="string" value="''"/>
+      <variable name="maturity" type="date" value="tradeDate"/>
+      <variable name="price" type="double" value="0"/>
+      <variable name="priceSource" type="string" value="''"/>
+      <variable name="realYield" type="double" value="0"/>
+      <variable name="accrued" type="double" value="0"/>
+      <variable name="ratio" type="double" value="0"/>
+      <variable name="indexSource" type="string" value="''"/>
+      <variable name="breakeven" type="double" value="0"/>
+      <bond of="id" name="name" maturity="maturity"/>
+      <try>
+        <quote of="id" priceType="'reference'" into="price" sourceName="priceSource"/>
+        <bondYield of="id" price="price" into="realYield" accrued="accrued"/>
+        <indexRatio of="id" into="ratio" sourceName="indexSource"/>
+        <breakevenInflation of="id" price="price" curve="curve" into="breakeven"/>
+
+        <!-- The ordinary bond with a price from the same source whose maturity is nearest -->
+        <variable name="nominalIds" type="int[]" value="[]"/>
+        <variable name="nominalName" type="string" value="'none'"/>
+        <variable name="nominalYield" type="double" value="0"/>
+        <variable name="nearest" type="int" value="maxDifference + 1"/>
+        <bonds country="'DE'" currency="'EUR'" maturityFrom="maturity - maxDifference" maturityTo="maturity + maxDifference" into="nominalIds"/>
+        <foreach variable="nominalId" in="nominalIds">
+          <variable name="candidate" type="string" value="''"/>
+          <variable name="end" type="date" value="tradeDate"/>
+          <variable name="nominalPrice" type="double" value="0"/>
+          <variable name="candidateYield" type="double" value="0"/>
+          <bond of="nominalId" name="candidate" maturity="end"/>
+          <if test="abs(end - maturity) lt nearest">
+            <then>
+              <try>
+                <quote of="nominalId" priceType="'reference'" source="priceSource" into="nominalPrice"/>
+                <bondYield of="nominalId" price="nominalPrice" into="candidateYield"/>
+                <assign name="nominalYield" value="candidateYield"/>
+                <assign name="nominalName" value="candidate"/>
+                <assign name="nearest" value="abs(end - maturity)"/>
+                <!-- A bond without a price is not compared -->
+                <catch/>
+              </try>
+            </then>
+          </if>
+        </foreach>
+        <if test="nominalName eq 'none'">
+          <then><throw message="'no ordinary bond with a similar maturity has a price'"/></then>
+        </if>
+
+        <append name="names" value="name"/>
+        <append name="prices" value="price"/>
+        <append name="realYields" value="round(realYield * 1e4) / 100"/>
+        <append name="indexRatios" value="ratio"/>
+        <append name="amounts" value="round((price + accrued) * ratio * 1e3) / 1e3"/>
+        <append name="breakevens" value="round(breakeven * 1e4) / 100"/>
+        <append name="simpleBreakevens" value="round((nominalYield - realYield) * 1e4) / 100"/>
+        <append name="nominalBonds" value="nominalName"/>
+        <append name="priceSources" value="priceSource"/>
+        <append name="indexSources" value="indexSource"/>
+        <append name="curveSources" value="curveSource"/>
+        <catch message="text">
+          <append name="errors" value="name + ': ' + text"/>
+        </catch>
+      </try>
+    </foreach>
+  </marketdata>
+
+  <out name="tradeDate" value="tradeDate"/>
+  <out name="name" value="names"/>
+  <out name="price" value="prices"/>
+  <out name="realYieldPercent" value="realYields"/>
+  <out name="indexRatio" value="indexRatios"/>
+  <out name="amountToPay" value="amounts"/>
+  <out name="breakevenPercent" value="breakevens"/>
+  <out name="breakevenSimplePercent" value="simpleBreakevens"/>
+  <out name="comparedWith" value="nominalBonds"/>
+  <out name="priceSource" value="priceSources"/>
+  <out name="indexSource" value="indexSources"/>
+  <out name="curveSource" value="curveSources"/>
+  <out name="withoutResult" value="errors"/>
+</script>

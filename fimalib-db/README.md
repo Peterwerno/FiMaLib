@@ -25,6 +25,7 @@ The database schema of FiMaLib for MariaDB 10.11 or later, `BondReader`, which r
 | [`schema-1.11.0.sql`](src/main/resources/org/fimalib/db/schema-1.11.0.sql) | Upgrade: Maastricht debt and deficit, monthly consumer prices |
 | [`schema-1.12.0.sql`](src/main/resources/org/fimalib/db/schema-1.12.0.sql) | Upgrade: consumer prices without tobacco |
 | [`schema-1.13.0.sql`](src/main/resources/org/fimalib/db/schema-1.13.0.sql) | Upgrade: right to approve own data |
+| [`schema-1.14.0.sql`](src/main/resources/org/fimalib/db/schema-1.14.0.sql) | Upgrade: valuation of inflation linked bonds |
 
 ## Databases
 
@@ -61,14 +62,15 @@ Version 1.0.0 covers government bonds, prices, time series, curves, licences, da
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.11.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.12.0.sql
     mariadb --default-character-set=utf8mb4 -u root -p < schema-1.13.0.sql
+    mariadb --default-character-set=utf8mb4 -u root -p < schema-1.14.0.sql
 
-To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0. The import `shares` and every script with market data need 1.7.0, portfolios 1.8.0, `<bonds>` in scripts 1.9.0, the import `indicators` 1.10.0, the import `eurostat` 1.12.0, reviews 1.13.0, `BondReader` needs 1.3.0 or later.
+To upgrade an older installation, make a backup and run only the scripts after its version. The import and scripts with market data need version 1.4.0, those with shares 1.5.0, those with swaps 1.6.0. The import `shares` and every script with market data need 1.7.0, portfolios 1.8.0, `<bonds>` in scripts 1.9.0, the import `indicators` 1.10.0, the import `eurostat` 1.12.0, reviews 1.13.0, the imports of bonds and scripts with inflation linked bonds 1.14.0. `BondReader` needs 1.3.0 or later, for inflation linked bonds 1.14.0.
 
 The first script never drops or overwrites anything. It stops at once if `fimalib_raw` already exists. Check that it was completed:
 
     SELECT * FROM fimalib_static.tblVersions;
 
-This must return four rows, with version 1.13.0 for `static`, 1.3.0 for `data`, 1.1.0 for `user` and 1.0.0 for `raw`. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
+This must return four rows, with version 1.14.0 for `static`, 1.3.0 for `data`, 1.1.0 for `user` and 1.0.0 for `raw`. The comment in `roles-1.0.0.sql` shows how to create the account for the application.
 
 ## Market conventions
 
@@ -98,6 +100,19 @@ A bond refers to a convention such as `DE_GOVT` with `tblBonds.fkConventionID`. 
 - **A date before the first rule is an error.** FiMaLib does not guess.
 
 Limits of the rules shipped with FiMaLib: `DE_GOVT` describes OTC trading, trades on German exchanges were already settled in T+2 before October 2014. New issues bought in a syndicate or before the issue date have their own settlement date. When T+1 was introduced for US Treasuries has not been researched. `US_FED` has the holidays of the Federal Reserve Banks. On Good Friday and some other days they are open while SIFMA recommends that the market closes.
+
+## Inflation linked bonds
+
+`BondReader` returns an `InflationLinkedBond` if the coupons are linked to a price index. Its terms are in these columns:
+
+| Column | Contents |
+| --- | --- |
+| `tblLegPeriods.fkReferenceID`, `fldIndexLag` | Price index and its lag in months, 3 for Germany |
+| `tblLegPeriods.fldIndexBase` | Reference index at the start, converted to the base year of the index and not rounded |
+| `tblLegNotionals.fldIndexed`, `fldMinimumPrice` | Redemption with the index ratio, and its minimum: 100 means never below par |
+| `tblReferenceRates.fkFormerID` | The same index with the former base year. Both have a value for the last month of the old one, which gives the factor |
+
+Settlement dates that only need the former index are calculated with it, as the issuer did at the time. A bond without a base index is not valued.
 
 ## Countries and groups of countries
 

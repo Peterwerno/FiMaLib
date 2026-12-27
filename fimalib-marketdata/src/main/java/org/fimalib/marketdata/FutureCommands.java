@@ -111,7 +111,7 @@ final class FutureCommands {
     private static FixedRateBond fixed(BondData bond) {
         if (bond.bond() instanceof FixedRateBond fixed) return fixed;
 
-        throw new ScriptException(bond.name() + " has no coupons and cannot be delivered");
+        throw new ScriptException(bond.name() + " has no fixed coupons and cannot be delivered");
     }
 
     private static FutureReader reader(ScriptElement element, ScriptCompiler compiler) {

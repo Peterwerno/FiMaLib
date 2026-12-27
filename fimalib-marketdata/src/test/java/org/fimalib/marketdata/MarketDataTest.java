@@ -35,6 +35,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Currency;
 import java.util.List;
 import java.util.Map;
@@ -90,7 +91,8 @@ public class MarketDataTest {
         installed = true;
         for (String name : List.of("db/schema-1.0.0", "db/schema-1.1.0", "db/schema-1.2.0", "db/schema-1.3.0",
                 "db/schema-1.4.0", "db/schema-1.5.0", "marketdata/sample", "db/schema-1.6.0", "db/schema-1.7.0", "db/schema-1.8.0",
-                "db/schema-1.9.0")) {
+                "db/schema-1.9.0", "db/schema-1.10.0", "db/schema-1.11.0", "db/schema-1.12.0", "db/schema-1.13.0", "db/schema-1.14.0",
+                "marketdata/sample-inflation")) {
             try (InputStream in = MarketDataTest.class.getResourceAsStream("/org/fimalib/" + name + ".sql")) {
                 String script = new String(in.readAllBytes(), StandardCharsets.UTF_8).replaceAll("(?m)^--.*$", "");
                 for (String sql : script.split(";\\s*(\\n|$)")) {
@@ -370,6 +372,103 @@ public class MarketDataTest {
         assertFails("Bond 2035: ", () -> run(1, "2035-02-15", null, command));
     }
 
+    // ---- Inflation linked bonds ----
+
+    /** The trade of 21 December is settled on the 23rd. */
+    @Test
+    public void testIndexRatio() {
+        String command = "<variable name='x' type='double' value='0'/><variable name='i' type='double' value='0'/>"
+                + "<variable name='s' type='string' value='``'/><indexRatio of='942' %s into='x' referenceIndex='i' sourceName='s'/>"
+                + "<out name='x' value='x'/><out name='i' value='i'/><out name='s' value='s'/>";
+        Map<String, Object> values = run(1, "2026-12-21", null, command.formatted(""));
+        assertEquals(104.63774, (double) values.get("i"), 1e-9);
+        assertEquals(1.28308, (double) values.get("x"), 1e-9);
+        assertEquals("Vendor", values.get("s"));
+        // Before and after the change of the base year, published for a bond with this base index
+        assertEquals(1.23362, (double) run(1, "2026-12-21", null, command.formatted("date='date(`2026-02-28`)'")).get("x"), 1e-9);
+        assertEquals(1.23369, (double) run(1, "2026-12-21", null, command.formatted("date='date(`2026-03-01`)'")).get("x"), 1e-9);
+        assertEquals(1.23362, (double) run(1, "2026-02-26", null, command.formatted("date='date(`2026-02-28`)'")).get("x"), 1e-9);
+
+        // November counts as published from 21 December
+        assertEquals(1.27636, (double) run(1, "2026-12-21", null, command.formatted("date='date(`2027-02-01`)'")).get("x"), 1e-9);
+        assertFails("no level for 2026-11", () -> run(1, "2026-12-18", null, command.formatted("date='date(`2027-02-01`)'")));
+        assertFails("no level for 2026-11", () -> run(1, "2026-12-21", "2026-12-16T00:00:00Z", command.formatted("date='date(`2027-02-01`)'")));
+        assertFails("is not an inflation linked bond", () -> run(1, "2026-12-21", null, command.replace("942", "10").formatted("")));
+        assertFails("no valid licence for: Vendor", () -> run(2, "2026-12-21", null, command.formatted("")));
+    }
+
+    @Test
+    public void testPublicationOfTheIndex() {
+        assertEquals(YearMonth.of(2026, 10), MarketData.lastPublished(LocalDate.of(2026, 12, 20)));
+        assertEquals(YearMonth.of(2026, 11), MarketData.lastPublished(LocalDate.of(2026, 12, 21)));
+        assertEquals(YearMonth.of(2025, 12), MarketData.lastPublished(LocalDate.of(2026, 2, 28)));
+        assertEquals(YearMonth.of(2026, 1), MarketData.lastPublished(LocalDate.of(2026, 3, 1)));
+    }
+
+    /** Price and yield are real, as they are quoted. */
+    @Test
+    public void testLinkedBondWithCurve() throws Exception {
+        String x = "<variable name='x' type='double' value='0'/><variable name='y' type='double' value='0'/><variable name='m' type='date' value='d'/>";
+        String out = "<out name='x' value='x'/><out name='y' value='y'/><out name='m' value='m'/>";
+        FixedRateBond real = new FixedRateBond(Currency.getInstance("EUR"), LocalDate.of(2021, 4, 15), LocalDate.of(2033, 4, 15), 0.01, 1, new DAct_Act_ICMA());
+        Map<String, Object> values = run(1, "2026-12-21", null, x + "<bondYield of='942' price='98.5' into='x'/>" + out);
+        assertEquals(real.getYield(LocalDate.of(2026, 12, 23), 98.5), (double) values.get("x"), EPSILON);
+
+        values = run(1, "2026-12-21", null, x + "<breakevenInflation of='942' price='98.5' curve='20' into='x' lastMonth='m'/>"
+                + "<bondPrice of='942' curve='20' inflation='x' into='y'/>" + out);
+        assertEquals(98.5, (double) values.get("y"), 1e-8);
+        assertEquals(LocalDate.of(2026, 11, 30), values.get("m"));
+        // Roughly the nominal yield minus the real one
+        assertEquals(0.028, (double) values.get("x"), 0.004);
+
+        values = run(1, "2026-12-21", null, x + "<bondPrice of='942' curve='20' spread='0.002' inflation='0.02' into='x'/>"
+                + "<bondSpread of='942' curve='20' price='x' inflation='0.02' into='y'/>" + out);
+        assertEquals(0.002, (double) values.get("y"), 1e-11);
+
+        assertEquals(List.of("Public", "Vendor"), sources(1, x + "<breakevenInflation of='942' price='98.5' curve='20' into='x'/>")
+                .stream().map(SourceReference::name).toList());
+        assertFails("the expected inflation is needed", () -> run(1, "2026-12-21", null, x + "<bondPrice of='942' curve='20' into='x'/>"));
+        assertFails("is not linked to inflation", () -> run(1, "2026-12-21", null, x + "<bondPrice of='10' curve='20' inflation='0.02' into='x'/>"));
+        assertFails("is not linked to inflation", () -> run(1, "2026-12-21", null, x + "<bondSpread of='10' price='95' curve='20' inflation='0.02' into='x'/>"));
+    }
+
+    /** Existing scripts treat all bonds as nominal ones, so the others have to be asked for. */
+    @Test
+    public void testFindLinkedBonds() {
+        assertEquals(List.of(942L), bonds(1, "2026-12-21", "kind='`inflation`'"));
+        assertEquals(List.of(943L, 942L), bonds(1, "2026-06-01", "kind='`inflation`'"));
+        assertEquals(List.of(11L, 13L, 14L, 10L), bonds(1, "2026-12-21", "kind='`nominal`'"));
+        assertFails("kind must be", () -> bonds(1, "2026-12-21", "kind='`real`'"));
+    }
+
+    @Test
+    public void testSourceOfQuote() {
+        assertEquals("Vendor", run(1, "2026-12-21", null, "<variable name='x' type='double' value='0'/><variable name='s' type='string' value='``'/>"
+                + "<quote of='10' selection='`House`' into='x' sourceName='s'/><out name='s' value='s'/>").get("s"));
+        assertEquals("Vendor", run(1, "2026-12-21", null, "<variable name='s' type='string' value='``'/>"
+                + "<curve of='24' sourceName='s'/><out name='s' value='s'/>").get("s"));
+    }
+
+    /** The bond has 1.28308 times the nominal, the coupon of April 1.24205 and the other bond is redeemed at 100. */
+    @Test
+    public void testPortfolioWithLinkedBonds() throws SQLException {
+        portfolio("Linked", null, BOOKINGS + """
+                2026-03-02,2026-03-04,buy,LINKER,1000,99,10,,1
+                2026-03-02,2026-03-04,buy,OLDLINKER,1000,99,10,,2
+                """);
+        Map<String, Object> values = value(1, "2026-12-21", "Linked", EUROPE);
+        double april = (100.01 + 14 / 30.0 * 0.65) / 81.55194;
+        double accrued = 10 * 252 / 365.0 * 1.28308;
+        int linker = ((List<?>) values.get("names")).indexOf("Linker 2033");
+        assertEquals(98.5, (double) ((List<?>) values.get("prices")).get(linker));
+        assertEquals(10 * april, (double) ((List<?>) values.get("due")).get(linker), 1e-3);
+        assertEquals(985 * 1.28308 + accrued + 10 * april, (double) ((List<?>) values.get("values")).get(linker), 1e-3);
+        // Less than the base index: the coupon falls, the redemption does not
+        int old = 1 - linker;
+        double october = (103.21 + 14 / 31.0 * 0.45) / 105;
+        assertEquals(1000 + 10 * october, (double) ((List<?>) values.get("values")).get(old), 1e-3);
+    }
+
     // ---- Curves ----
 
     /** beta0 is 0.043 on the 21st, 0.042 before the correction and 0.041 on the 18th. */
@@ -595,6 +694,31 @@ public class MarketDataTest {
                     .run(Map.of("tradeDate", LocalDate.of(2026, 12, 21), "curveName", "Zero curve")).values();
             assertEquals(List.of("Bond 2035"), values.get("name"));
             assertEquals(3L, values.get("withoutResult"));
+        }
+        finally {
+            execute("UPDATE fimalib_data.tblSeries SET fldFrequency = 'daily' WHERE pkSeriesID = 2");
+        }
+    }
+
+    @Test
+    public void testInflationExample() throws IOException, SQLException {
+        execute("UPDATE fimalib_data.tblSeries SET fldFrequency = 'monthly' WHERE pkSeriesID = 2");
+        try {
+            Map<String, Object> values = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                    .compile(Files.readAllBytes(Path.of("examples/bund-inflation.xml")))
+                    .run(Map.of("tradeDate", LocalDate.of(2026, 12, 21), "curveName", "Zero curve", "maxDifference", 800)).values();
+            assertEquals(List.of(), values.get("withoutResult"));
+            assertEquals(List.of("Linker 2033"), values.get("name"));
+            assertEquals(List.of("Bond 2035"), values.get("comparedWith"));
+            for (String source : List.of("priceSource", "indexSource", "curveSource")) {
+                assertEquals(1, ((List<?>) values.get(source)).size());
+                assertFalse(((List<?>) values.get(source)).contains(""));
+            }
+
+            values = ScriptEngine.builder().add(new MarketDataBlock(database, 1)).build()
+                    .compile(Files.readAllBytes(Path.of("examples/bund-inflation.xml")))
+                    .run(Map.of("tradeDate", LocalDate.of(2026, 12, 21), "curveName", "Zero curve")).values();
+            assertEquals(List.of("Linker 2033: no ordinary bond with a similar maturity has a price"), values.get("withoutResult"));
         }
         finally {
             execute("UPDATE fimalib_data.tblSeries SET fldFrequency = 'daily' WHERE pkSeriesID = 2");
@@ -1280,7 +1404,10 @@ public class MarketDataTest {
         values = run(1, "2026-12-23", null, command.formatted("repoRate='0.02' fairPrice='g'"));
         assertEquals(fair, (double) ((List<?>) values.get("v")).get(2), EPSILON);
         assertEquals(future.getCheapestToDeliver(bonds, settlement, fair) == bonds.get(0) ? 10L : 14L, values.get("i"));
-        assertFails("has no coupons", () -> swaps("<conversionFactor of='11' delivery='date(`2027-03-10`)' method='`eurex`' into='x'/>"));
+        for (int id : new int[] {11, 942}) { // a bill and an inflation linked bond
+            assertFails("has no fixed coupons", () -> swaps("<conversionFactor of='" + id
+                    + "' delivery='date(`2027-03-10`)' method='`eurex`' into='x'/>"));
+        }
     }
 
     @Test

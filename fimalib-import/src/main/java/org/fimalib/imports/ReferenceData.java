@@ -254,6 +254,9 @@ class ReferenceData {
         issuer("United States of America", "US", Provider.TREASURY);
         rate(HICP_BUND, "inflation", "EUR", null, "index");
         rate(HICP_BUND_2015, "inflation", "EUR", null, "index");
+        // Older versions did not store that both are the same index.
+        database.update("fimalib_static.tblReferenceRates", Row.of("fkFormerID", instrument(HICP_BUND_2015)),
+                Row.of("pkfkInstrumentID", instrument(HICP_BUND)).with("ifnull(fkFormerID, 0)", 0));
         rate("CPI-U, U.S. city average, not seasonally adjusted", "inflation", "USD", null, "index");
         rate("13-week Treasury bill, high rate at auction", "term", "USD", "3M", "rate");
         // The compounding follows from the definitions of the sources, see README.md.

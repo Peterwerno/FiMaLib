@@ -282,27 +282,41 @@ final class PortfolioValuation {
             LocalDate date = payment.getCashFlowDate();
             if (date.isAfter(settlement)) break;
             double coupon = payment.getCashFlow() - (date.equals(bond.maturity()) ? 100 : 0);
-            this.addCoupon(position, date, coupon);
+            if (this.isMissing(position, date, coupon)) this.addCoupon(position, date, coupon * this.indexRatio(bond, date));
         }
-        if (this.addRedemption(position, bond.maturity(), settlement)) return position.line(100, this.tradeDate, 0, position.due);
+        if (!bond.maturity().isAfter(settlement)) {
+            double redemption = position.quantity == 0 ? 100 : 100 * this.indexRatio(bond, bond.maturity());
+            if (bond.linked() != null) redemption = Math.max(redemption, bond.linked().getMinimumRedemption());
+            this.addRedemption(position, bond.maturity(), settlement, redemption);
+            return position.line(redemption, this.tradeDate, 0, position.due);
+        }
         if (position.quantity == 0) return position.line(0, this.tradeDate, 0, position.due);
 
+        // The price of inflation linked bonds is quoted without the index ratio
         Quote quote = position.quote("cleanPercent");
-        double accrued = position.quantity / 100 * SwapCommands.calculate(() -> bond.bond().getAccruedInterest(settlement));
-        return position.line(quote.value(), quote.date(), accrued, position.quantity / 100 * quote.value() + accrued + position.due);
+        double factor = position.quantity / 100 * this.indexRatio(bond, settlement);
+        double accrued = factor * SwapCommands.calculate(() -> bond.bond().getAccruedInterest(settlement));
+        return position.line(quote.value(), quote.date(), accrued, factor * quote.value() + accrued + position.due);
+    }
+
+    /** Returns the factor for all amounts of a bond, 1 if it is not linked to inflation. */
+    private double indexRatio(BondData bond, LocalDate date) {
+        return bond.linked() == null ? 1 : bond.indexRatio(date, this.data.readInflationIndex(bond).index());
+    }
+
+    private boolean isMissing(Position position, LocalDate date, double coupon) {
+        // Tiny differences come from the redemption that was subtracted
+        return position.settledBefore(date) != 0 && Math.abs(coupon) >= 1e-9 && !position.isBooked(date, BookingKind.COUPON);
     }
 
     private void addCoupon(Position position, LocalDate date, double coupon) {
-        double entitled = position.settledBefore(date);
-        // Tiny differences come from the redemption that was subtracted
-        if (entitled == 0 || Math.abs(coupon) < 1e-9 || position.isBooked(date, BookingKind.COUPON)) return;
-        position.addDue("coupon", date, entitled / 100 * coupon);
+        if (this.isMissing(position, date, coupon)) position.addDue("coupon", date, position.settledBefore(date) / 100 * coupon);
     }
 
     /** Replaces the price by the redemption if it is paid until the settlement date. */
-    private boolean addRedemption(Position position, LocalDate maturity, LocalDate settlement) {
+    private boolean addRedemption(Position position, LocalDate maturity, LocalDate settlement, double price) {
         if (maturity.isAfter(settlement)) return false;
-        if (position.quantity != 0) position.addDue("redemption", maturity, position.quantity);
+        if (position.quantity != 0) position.addDue("redemption", maturity, position.quantity / 100 * price);
 
         return true;
     }
@@ -591,7 +605,7 @@ final class PortfolioValuation {
             this.addPayment(position, "coupon", period.end(), () -> position.settledBefore(period.end()) / 100
                     * interest(note.getLeg(), List.of(period), market));
         }
-        if (this.addRedemption(position, maturity, settlement)) return position.line(100, this.tradeDate, 0, position.due);
+        if (this.addRedemption(position, maturity, settlement, 100)) return position.line(100, this.tradeDate, 0, position.due);
         if (!running) return position.line(0, this.tradeDate, 0, position.due);
 
         double price = SwapCommands.calculate(() -> note.getCleanPrice(settlement, market, this.settings.floaterSpread));

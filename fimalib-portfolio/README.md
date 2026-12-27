@@ -105,6 +105,7 @@ See [bookings.csv](examples/bookings.csv) and, for [these options](examples/opti
 | `fee` | Everything | `amount`, usually negative |
 | `exchange` | Money | One booking for each currency |
 
+- **Inflation linked bonds:** Enter `price` and `accrued` with inflation, i.e. the quoted price multiplied by the index ratio, so that the cash amount is correct. The [valuation](../fimalib-marketdata/README.md#portfolios) shows the quoted price.
 - **The price of an option** is that of one share or one point, the amount is quantity x multiplier x price. For a margined premium, only the fees are paid when it is bought.
 - **Exercise:** `exercise` only closes the option. Book the delivery separately: buy or sell the shares or futures at the strike, or load the swap as a contract and book it as a `deposit`. For a margined premium, the whole premium is then paid with the last `margin`.
 - **Splits:** The exchange changes the terms of options on a share that is split. Close the option with a `withdrawal`, and enter one with the new terms as a `deposit`.

@@ -115,7 +115,9 @@ class Store {
         database.insert("fimalib_static.tblLegNotionals", Row.of("pkfkInstrumentID", id)
                 .with("pkfkDataSourceID", sourceId).with("pkfkLegNumber", 1).with("pkDate", bond.maturity)
                 .with("fldKind", "redemption").with("fldAmount", 100).with("fldPrice", 100)
-                .with("fldIndexed", bond.kind == Bond.Kind.INFLATION));
+                .with("fldIndexed", bond.kind == Bond.Kind.INFLATION)
+                // Both Germany and the USA redeem at par at least
+                .with("fldMinimumPrice", bond.kind == Bond.Kind.INFLATION ? 100 : null));
         if (bond.callDate != null) {
             database.insert("fimalib_static.tblExerciseRights", Row.of("fkInstrumentID", id)
                     .with("fkDataSourceID", sourceId).with("fldKind", "call").with("fldHolder", "issuer")
@@ -162,6 +164,36 @@ class Store {
                     .with("pkfkDataSourceID", legSource).with("pkLegNumber", leg.get("pkLegNumber"))) > 0;
         }
         return changed;
+    }
+
+    /**
+     * Completes the base index of an inflation linked bond of this source. A
+     * value that only has more digits than the stored one replaces it.
+     *
+     * @param base the reference index at the start of the bond for the base year of its index
+     * @return true if something was written
+     */
+    boolean saveIndexBase(long bond, BigDecimal base) throws ConversionException, SQLException {
+        Map<String, Object> period = database.row("SELECT pkfkLegNumber, pkStartDate, fldIndexBase "
+                + "FROM fimalib_static.tblLegPeriods WHERE pkfkInstrumentID = ? AND pkfkDataSourceID = ? "
+                + "AND fldRateKind = 'inflation'", bond, sourceId);
+        if (period == null) {
+            return false;
+        }
+        BigDecimal stored = (BigDecimal)period.get("fldIndexBase");
+        if (stored != null) {
+            BigDecimal rounded = stored.setScale(5, RoundingMode.HALF_UP);
+            if (rounded.compareTo(base.setScale(5, RoundingMode.HALF_UP)) != 0) {
+                throw new ConversionException("Base index " + Values.plain(base) + " of bond " + bond
+                        + " contradicts the stored value " + Values.plain(stored));
+            }
+            if (rounded.compareTo(base) == 0 || same(base, stored)) {
+                return false;
+            }
+        }
+        return database.update("fimalib_static.tblLegPeriods", Row.of("fldIndexBase", base),
+                Row.of("pkfkInstrumentID", bond).with("pkfkDataSourceID", sourceId)
+                        .with("pkfkLegNumber", period.get("pkfkLegNumber")).with("pkStartDate", period.get("pkStartDate"))) > 0;
     }
 
     /**

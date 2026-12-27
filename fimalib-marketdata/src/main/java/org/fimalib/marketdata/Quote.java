@@ -25,5 +25,5 @@ import java.time.LocalDate;
  * 
  * @author Peter Werno
  */
-record Quote(LocalDate date, double value) {
+record Quote(LocalDate date, double value, String source) {
 }

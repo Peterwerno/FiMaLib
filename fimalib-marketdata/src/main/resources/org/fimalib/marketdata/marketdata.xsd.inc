@@ -28,6 +28,7 @@
       <xs:attribute name="maturityFrom" type="formula"/>
       <xs:attribute name="maturityTo" type="formula"/>
       <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="kind" type="formula"/>
     </xs:complexType>
   </xs:element>
 
@@ -58,6 +59,7 @@
       <xs:attribute name="venue" type="formula"/>
       <xs:attribute name="maxAge" type="formula"/>
       <xs:attribute name="date" type="name"/>
+      <xs:attribute name="sourceName" type="name"/>
     </xs:complexType>
   </xs:element>
 
@@ -104,6 +106,7 @@
       <xs:attribute name="source" type="formula"/>
       <xs:attribute name="settlement" type="name"/>
       <xs:attribute name="accrued" type="name"/>
+      <xs:attribute name="inflation" type="formula"/>
     </xs:complexType>
   </xs:element>
 
@@ -119,6 +122,32 @@
       <xs:attribute name="curveMaxAge" type="formula"/>
       <xs:attribute name="settlement" type="name"/>
       <xs:attribute name="accrued" type="name"/>
+      <xs:attribute name="inflation" type="formula"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="indexRatio" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="date" type="formula"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="referenceIndex" type="name"/>
+      <xs:attribute name="sourceName" type="name"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="breakevenInflation" substitutionGroup="statement">
+    <xs:complexType>
+      <xs:attribute name="of" type="formula" use="required"/>
+      <xs:attribute name="price" type="formula" use="required"/>
+      <xs:attribute name="curve" type="formula" use="required"/>
+      <xs:attribute name="into" type="name" use="required"/>
+      <xs:attribute name="source" type="formula"/>
+      <xs:attribute name="curveSource" type="formula"/>
+      <xs:attribute name="curveQuality" type="formula"/>
+      <xs:attribute name="curveMaxAge" type="formula"/>
+      <xs:attribute name="lastMonth" type="name"/>
     </xs:complexType>
   </xs:element>
 
@@ -133,6 +162,7 @@
       <xs:attribute name="kind" type="name"/>
       <xs:attribute name="compounding" type="name"/>
       <xs:attribute name="date" type="name"/>
+      <xs:attribute name="sourceName" type="name"/>
     </xs:complexType>
   </xs:element>
 
