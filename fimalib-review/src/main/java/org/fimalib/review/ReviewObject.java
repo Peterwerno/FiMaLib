@@ -32,11 +32,12 @@ package org.fimalib.review;
  * @param measure what the values are, such as close, yield or indicator
  * @param frequency daily, monthly, quarterly or yearly
  * @param unit unit of the values, rate for curves
+ * @param sole true if the reviewer may approve without a second person
  * 
  * @author Peter Werno
  */
 public record ReviewObject(boolean curve, long id, String name, long sourceId, String source, Long indicatorId, String indicator,
-        String area, String measure, String frequency, String unit) {
+        String area, String measure, String frequency, String unit, boolean sole) {
     /** Returns the selection of this object alone, as it is written on the command line. */
     public String key() {
         return this.curve ? "curve:" + this.id + "/" + this.sourceId : "series:" + this.id;

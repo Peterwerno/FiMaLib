@@ -131,7 +131,7 @@ public class ReviewStoreTest {
         assertEquals("0", text("SELECT count(*) FROM information_schema.schemata WHERE schema_name LIKE 'fimalib%'"),
                 "The test server already has a FiMaLib database");
         installed = true;
-        for (int minor = 0; minor <= 11; minor++) {
+        for (int minor = 0; minor <= 13; minor++) {
             try (InputStream in = ReviewStoreTest.class.getResourceAsStream("/org/fimalib/db/schema-1." + minor + ".0.sql")) {
                 run(new String(in.readAllBytes(), StandardCharsets.UTF_8));
             }
@@ -182,22 +182,22 @@ public class ReviewStoreTest {
     /** The jump stays silver, although the values before and after it are approved. */
     @Test
     public void testApproveLeavesOutFindings() throws SQLException {
-        assertEquals(new Result(4, 1, 0, 0, 0), this.first.approve(PUBLIC, SEEN, null, null, null));
+        assertEquals(new Result(4, 0, 1, 0, 0, 0), this.first.approve(PUBLIC, SEEN, null, null, null));
         assertEquals("3 3 3 2 3", text(SCRIPT_QUALITY));
         assertEquals("3 3 3 2 3", qualities(PUBLIC));
         assertEquals("2026-03-02 2026-03-04, 2026-03-06 2026-03-06", text(
                 "SELECT group_concat(concat(fldFromDate, ' ', fldToDate) ORDER BY pkReviewID SEPARATOR ', ') FROM fimalib_static.tblQualityReviews"));
 
-        assertEquals(new Result(0, 1, 0, 0, 0), this.first.approve(PUBLIC, SEEN, null, null, null));
+        assertEquals(new Result(0, 0, 1, 0, 0, 0), this.first.approve(PUBLIC, SEEN, null, null, null));
 
-        assertEquals(new Result(1, 0, 0, 0, 0), this.first.approveFlagged(PUBLIC, SEEN, FIRST, LAST, "Checked"));
+        assertEquals(new Result(1, 0, 0, 0, 0, 0), this.first.approveFlagged(PUBLIC, SEEN, FIRST, LAST, "Checked"));
         assertEquals("3 3 3 3 3", text(SCRIPT_QUALITY));
         assertEquals("Checked [jump from 100]", text("SELECT fldComment FROM fimalib_static.tblQualityReviews ORDER BY pkReviewID DESC LIMIT 1"));
     }
 
     @Test
     public void testApprovePeriod() throws SQLException {
-        assertEquals(new Result(2, 0, 0, 0, 0), this.first.approve(PUBLIC, SEEN, LocalDate.of(2026, 3, 3), LocalDate.of(2026, 3, 4), "Ok"));
+        assertEquals(new Result(2, 0, 0, 0, 0, 0), this.first.approve(PUBLIC, SEEN, LocalDate.of(2026, 3, 3), LocalDate.of(2026, 3, 4), "Ok"));
         assertEquals("2 3 3 2 2", text(SCRIPT_QUALITY));
     }
 
@@ -217,7 +217,7 @@ public class ReviewStoreTest {
     public void testNewerValuesAreLeftOut() throws SQLException {
         execute("INSERT INTO fimalib_data.tblSeriesValues (pkSeriesID,pkValueDate,pkVersion,fldValue,fldRecorded,fldStatus,fkRunID) "
                 + "VALUES (1,'2026-03-03',2,100.5,'2026-03-20 10:01','final',4)");
-        assertEquals(new Result(3, 1, 0, 0, 1), this.first.approve(PUBLIC, SEEN, null, null, null));
+        assertEquals(new Result(3, 0, 1, 0, 0, 1), this.first.approve(PUBLIC, SEEN, null, null, null));
         assertEquals("3 2 3 2 3", text(SCRIPT_QUALITY));
         // Recorded before, but committed by the run only at 10:05
         assertEquals(1, this.first.approve(PUBLIC, LocalDateTime.of(2026, 3, 20, 10, 3), null, null, null).changed());
@@ -229,15 +229,42 @@ public class ReviewStoreTest {
     @Test
     public void testFourEyes() throws SQLException {
         execute("INSERT INTO fimalib_user.tblGroupRights (fkGroupID,fldArea,fldDataSourceID,fldAction,fldMinQuality) VALUES (1,'price',2,'confirm',2)");
-        assertEquals(new Result(0, 0, 1, 1, 0), this.first.approve(OWN, SEEN, null, null, null));
-        assertEquals(new Result(1, 0, 0, 1, 0), this.second.approve(OWN, SEEN, null, null, null));
+        assertEquals(new Result(0, 0, 0, 1, 1, 0), this.first.approve(OWN, SEEN, null, null, null));
+        assertEquals(new Result(1, 0, 0, 0, 1, 0), this.second.approve(OWN, SEEN, null, null, null));
 
         // Everybody may lower the quality, but not undo this for own values
-        assertEquals(new Result(2, 0, 0, 0, 0), this.first.reject(OWN, FIRST, LAST, "Wrong"));
+        assertEquals(new Result(2, 0, 0, 0, 0, 0), this.first.reject(OWN, FIRST, LAST, "Wrong"));
         assertEquals("0 0", qualities(OWN));
-        assertEquals(new Result(0, 0, 1, 1, 0), this.first.reset(OWN, FIRST, LAST, "Correct"));
-        assertEquals(new Result(0, 0, 1, 1, 0), this.first.approveFlagged(OWN, SEEN, FIRST, LAST, "Correct"));
-        assertEquals(new Result(1, 0, 0, 1, 0), this.second.reset(OWN, FIRST, LAST, "Correct"));
+        assertEquals(new Result(0, 0, 0, 1, 1, 0), this.first.reset(OWN, FIRST, LAST, "Correct"));
+        assertEquals(new Result(0, 0, 0, 1, 1, 0), this.first.approveFlagged(OWN, SEEN, FIRST, LAST, "Correct"));
+        assertEquals(new Result(1, 0, 0, 0, 1, 0), this.second.reset(OWN, FIRST, LAST, "Correct"));
+    }
+
+    /** User 1 decides alone, and the reviews say so. For user 2 nothing changes. */
+    @Test
+    public void testSoleDecision() throws SQLException {
+        execute("INSERT INTO fimalib_user.tblGroups (pkGroupID,fldGroupName) VALUES (3,'Owner')");
+        execute("INSERT INTO fimalib_user.tblUserGroups (pkfkUserID,pkfkGroupID) VALUES (1,3)");
+        execute("INSERT INTO fimalib_user.tblGroupRights (fkGroupID,fldArea,fldAction,fldMinQuality) VALUES (3,'price','confirmOwn',2)");
+        execute("INSERT INTO fimalib_data.tblSeriesValues (pkSeriesID,pkValueDate,pkVersion,fldValue,fldRecorded,fldStatus,fkRunID) "
+                + "VALUES (2,'2026-03-04',1,50,'2026-03-10 10:01','final',1),(2,'2026-03-05',1,90,'2026-03-10 10:01','final',2)");
+        // Without a source, the right covers source 2, but still not source 3 without a licence
+        assertEquals(List.of("series:1", "series:2", "curve:1020/1"), keys(this.first));
+        assertEquals(List.of("series:1", "curve:1020/1"), keys(this.second));
+        assertTrue(Main.run(connection, 1, "overview", "series:2").contains("\t4\t0\t3\t1\t0\n"));
+
+        // Conspicuous values still need their own decision. The value of the import has two pairs of eyes
+        assertEquals(new Result(3, 2, 1, 0, 0, 0), this.first.approve(OWN, SEEN, null, null, null));
+        assertEquals(new Result(1, 1, 0, 0, 0, 0), this.first.approveFlagged(OWN, SEEN, FIRST, LAST, "Checked"));
+        assertEquals("02-03 1, 04-04 0, 05-05 1", text("SELECT group_concat(concat(date_format(fldFromDate, '%d'), '-', "
+                + "date_format(fldToDate, '%d'), ' ', fldSoleDecision) ORDER BY pkReviewID SEPARATOR ', ') FROM fimalib_static.tblQualityReviews"));
+        String show = Main.run(connection, 1, "show", "series:2");
+        assertTrue(show.contains("gold\t\t2026-03-10T10:01\tuser 1\tuser 1 alone\t"), show);
+        assertTrue(show.contains("gold\t\t2026-03-10T10:01\timport\tuser 1\t"), show);
+
+        assertEquals(new Result(4, 0, 0, 0, 0, 0), this.first.reject(OWN, FIRST, LAST, "Wrong"));
+        assertEquals(new Result(4, 3, 0, 0, 0, 0), this.first.reset(OWN, FIRST, LAST, "Correct"));
+        assertEquals(new Result(4, 0, 1, 0, 0, 0), this.first.approve(PUBLIC, SEEN, null, null, null));
     }
 
     @Test
@@ -247,7 +274,7 @@ public class ReviewStoreTest {
         assertEquals(1, this.first.reject(PUBLIC, JUMP, JUMP, "Typing error").done());
         assertEquals("2 2 2 0 2", text(SCRIPT_QUALITY));
         // An approval of the whole series does not touch it
-        assertEquals(new Result(4, 1, 0, 0, 0), this.first.approve(PUBLIC, SEEN, null, null, null));
+        assertEquals(new Result(4, 0, 1, 0, 0, 0), this.first.approve(PUBLIC, SEEN, null, null, null));
         assertEquals("3 3 3 0 3", text(SCRIPT_QUALITY));
         assertEquals(5, this.first.reset(PUBLIC, FIRST, LAST, "Start again").done());
         assertEquals("2 2 2 2 2", text(SCRIPT_QUALITY));
@@ -270,7 +297,7 @@ public class ReviewStoreTest {
     public void testCurve() throws SQLException {
         Selection curve = Selection.parse("curve:1020");
         assertEquals(0.03, entries(curve).get(0).values().get(10.0), 1e-12);
-        assertEquals(new Result(2, 0, 0, 0, 0), this.first.approve(curve, SEEN, null, null, null));
+        assertEquals(new Result(2, 0, 0, 0, 0, 0), this.first.approve(curve, SEEN, null, null, null));
         assertEquals("3 3", qualities(curve));
         assertEquals("curve 1020 1 2026-03-02 2026-03-03 3 1", text("SELECT concat_ws(' ', fldDataArea, fkCurveID, fkDataSourceID, "
                 + "fldFromDate, fldToDate, fldLevel, fldReviewUserID) FROM fimalib_static.tblQualityReviews"));
@@ -290,7 +317,7 @@ public class ReviewStoreTest {
         assertEquals("4 values approved\n1 left out, conspicuous: see flagged", Main.run(connection, 1, "approve", "series:1", state));
         assertEquals("1 values approved", Main.run(connection, 1, "approve-flagged", "series:1", state, "2026-03-05", "2026-03-05", "Checked"));
         String show = Main.run(connection, 1, "show", "series:1", "2026-03-05", "2026-03-05");
-        assertTrue(show.contains("2026-03-05\t1\t150\tfinal\tgold\t\t2026-03-10T10:01\timport\tjump from 100"), show);
+        assertTrue(show.contains("2026-03-05\t1\t150\tfinal\tgold\t\t2026-03-10T10:01\timport\tuser 1\tjump from 100"), show);
         assertFalse(show.contains("2026-03-04"), show);
         assertFalse(Main.run(connection, 1, "flagged", "all").contains("2026-03-05"));
 

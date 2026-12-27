@@ -62,12 +62,12 @@ public final class Main {
         private int flagged;
         private int blocked;
 
-        void add(List<Entry> entries, long userId) {
+        void add(ReviewObject object, List<Entry> entries, long userId) {
             for (Entry entry : entries) {
                 if (entry.withdrawn()) continue;
                 this.total++;
                 if (entry.quality() == Entry.GOLD) this.gold++;
-                else if (!entry.recorder().allowsApprovalBy(userId)) this.blocked++;
+                else if (!entry.allowsApprovalBy(userId, object)) this.blocked++;
                 else if (entry.open()) this.open++;
                 else this.flagged++;
             }
@@ -154,7 +154,7 @@ public final class Main {
     private static String table(ReviewStore store, long userId, Selection selection, String heading, Function<ReviewObject, String> group)
             throws SQLException {
         Map<String, Counts> counts = new LinkedHashMap<>();
-        store.read(selection, (object, entries) -> counts.computeIfAbsent(group.apply(object), key -> new Counts()).add(entries, userId));
+        store.read(selection, (object, entries) -> counts.computeIfAbsent(group.apply(object), key -> new Counts()).add(object, entries, userId));
 
         return heading + "\tvalues\tgold\topen\tflagged\tblocked\n"
                 + counts.entrySet().stream().map(entry -> entry.getKey() + "\t" + entry.getValue()).collect(Collectors.joining("\n"));
@@ -177,10 +177,10 @@ public final class Main {
         List<String> rows = new ArrayList<>();
         store.read(selection, (object, entries) -> {
             rows.add(object.name() + ", " + object.source() + ", " + object.unit());
-            rows.add("date\tversion\tvalue\tstatus\tquality\tapproved before\trecorded\tby\tfinding");
+            rows.add("date\tversion\tvalue\tstatus\tquality\tapproved before\trecorded\tby\treviewed by\tfinding");
             entries.stream().filter(entry -> inPeriod(entry, from, to)).forEach(entry -> rows.add(String.join("\t", entry.date().toString(),
                     String.valueOf(entry.version()), format(entry.values()), entry.status(), entry.withdrawn() ? "" : LEVELS.get(entry.quality()),
-                    entry.approved() == null ? "" : format(entry.approved()), entry.recorded().toString(), format(entry.recorder()),
+                    entry.approved() == null ? "" : format(entry.approved()), entry.recorded().toString(), format(entry.recorder()), format(entry.decision()),
                     entry.finding() == null ? "" : entry.finding())));
         });
 
@@ -193,6 +193,7 @@ public final class Main {
 
     private static String format(String action, ReviewStore.Result result) {
         StringBuilder text = new StringBuilder().append(result.done()).append(" values ").append(action);
+        if (result.sole() > 0) text.append("\n").append(result.sole()).append(" of them without a second person, this is recorded");
         if (result.flagged() > 0) text.append("\n").append(result.flagged()).append(" left out, conspicuous: see flagged");
         if (result.own() > 0) text.append("\n").append(result.own()).append(" left out, you recorded them: another person has to decide");
         if (result.unknown() > 0) text.append("\n").append(result.unknown()).append(" left out, it is unknown who provided them");
@@ -203,6 +204,10 @@ public final class Main {
 
     private static String format(Entry.Recorder recorder) {
         return recorder.automatic() ? "import" : recorder.userId() == null ? "unknown" : "user " + recorder.userId();
+    }
+
+    private static String format(Entry.Decision decision) {
+        return decision == null ? "" : "user " + decision.userId() + (decision.sole() ? " alone" : "");
     }
 
     /** Formats a value, or the rates of a curve with their terms in years. */

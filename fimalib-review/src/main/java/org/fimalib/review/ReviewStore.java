@@ -46,7 +46,8 @@ import org.fimalib.review.Entry.Recorder;
  * 
  * The reviewer only sees sources for which one of the own groups has the right
  * to confirm and which are licensed for the reviewer. Nobody can approve values
- * that the same person has recorded.
+ * that the same person has recorded, except with the right confirmOwn. These
+ * reviews are marked as decided without a second person.
  * 
  * Transactions are controlled by the caller. Only the methods that say so write
  * to the database.
@@ -73,18 +74,19 @@ public final class ReviewStore {
      * Number of values by what happened to them.
      * 
      * @param done values with a new review
+     * @param sole how many of them had no second person
      * @param flagged not approved, because a person has to decide about them one by one
      * @param own not approved, because the reviewer has recorded them
      * @param unknown not approved, because it is unknown who has provided them
      * @param changed not approved, because they are newer than what the reviewer has seen
      */
-    public record Result(int done, int flagged, int own, int unknown, int changed) {
+    public record Result(int done, int sole, int flagged, int own, int unknown, int changed) {
     }
 
     private record Run(LocalDateTime finished, Recorder recorder) {
     }
 
-    private record Review(LocalDate from, LocalDate to, int level, LocalDateTime time, Long sourceId) {
+    private record Review(LocalDate from, LocalDate to, int level, LocalDateTime time, Long sourceId, Entry.Decision decision) {
         boolean covers(ReviewObject object, LocalDate date, LocalDateTime recorded) {
             return (this.sourceId == null || !object.curve() || this.sourceId == object.sourceId())
                     && (this.from == null || !this.from.isAfter(date)) && (this.to == null || !this.to.isBefore(date))
@@ -119,7 +121,7 @@ public final class ReviewStore {
     /** Returns the time series and curves of a selection that the reviewer may see. */
     public List<ReviewObject> find(Selection selection) throws SQLException {
         List<ReviewObject> objects = new ArrayList<>();
-        String prices = this.sources("price");
+        Map<Long, Boolean> prices = this.sources("price");
         if (selection.curveId() == null && !prices.isEmpty()) {
             objects.addAll(this.select("""
                     SELECT s.pkSeriesID, s.fldSeriesName, d.pkDataSourceID, d.fldSourceName, s.fkIndicatorID, i.fldIndicatorCode,
@@ -130,14 +132,15 @@ public final class ReviewStore {
                     LEFT JOIN fimalib_static.tblCountries c ON c.pkfkInstrumentID = s.fkInstrumentID
                     LEFT JOIN fimalib_static.tblCountryGroups g ON g.pkfkInstrumentID = s.fkInstrumentID
                     WHERE (? IS NULL OR s.fkDataSourceID = ?) AND (? IS NULL OR s.pkSeriesID = ?) AND (? IS NULL OR i.fldIndicatorCode = ?)
-                      AND (? IS NULL OR ifnull(c.fldCountryCode, g.fldGroupCode) = ?) AND s.fkDataSourceID IN (""" + prices + """
+                      AND (? IS NULL OR ifnull(c.fldCountryCode, g.fldGroupCode) = ?) AND s.fkDataSourceID IN (""" + join(prices.keySet()) + """
                     ) ORDER BY d.pkDataSourceID, s.fkIndicatorID, s.fldFrequency, fldArea, s.fldSeriesName, s.pkSeriesID""",
                     row -> new ReviewObject(false, row.getLong(1), row.getString(2), row.getLong(3), row.getString(4),
-                            row.getObject(5, Long.class), row.getString(6), row.getString(7), row.getString(8), row.getString(9), row.getString(10)),
+                            row.getObject(5, Long.class), row.getString(6), row.getString(7), row.getString(8), row.getString(9), row.getString(10),
+                            prices.get(row.getLong(3))),
                     selection.sourceId(), selection.sourceId(), selection.seriesId(), selection.seriesId(), selection.indicator(),
                     selection.indicator(), selection.area(), selection.area()));
         }
-        String curves = this.sources("curve");
+        Map<Long, Boolean> curves = this.sources("curve");
         if (selection.seriesId() == null && selection.indicator() == null && !curves.isEmpty()) {
             objects.addAll(this.select("""
                     SELECT x.fkCurveID, i.fldDescription, d.pkDataSourceID, d.fldSourceName, c.fldCurveKind
@@ -145,10 +148,10 @@ public final class ReviewStore {
                     JOIN fimalib_static.tblCurves c ON c.pkfkInstrumentID = x.fkCurveID
                     JOIN fimalib_static.tblInstruments i ON i.pkInstrumentID = x.fkCurveID
                     JOIN fimalib_static.tblDataSources d ON d.pkDataSourceID = x.fkDataSourceID
-                    WHERE (? IS NULL OR x.fkDataSourceID = ?) AND (? IS NULL OR x.fkCurveID = ?) AND x.fkDataSourceID IN (""" + curves + """
+                    WHERE (? IS NULL OR x.fkDataSourceID = ?) AND (? IS NULL OR x.fkCurveID = ?) AND x.fkDataSourceID IN (""" + join(curves.keySet()) + """
                     ) ORDER BY d.pkDataSourceID, i.fldDescription, x.fkCurveID""",
                     row -> new ReviewObject(true, row.getLong(1), row.getString(2), row.getLong(3), row.getString(4), null, null, null,
-                            row.getString(5), "daily", "rate"),
+                            row.getString(5), "daily", "rate", curves.get(row.getLong(3))),
                     selection.sourceId(), selection.sourceId(), selection.curveId(), selection.curveId()));
         }
         if (objects.isEmpty()) throw new ReviewException("Nothing found that you may review");
@@ -157,26 +160,36 @@ public final class ReviewStore {
     }
 
     /**
-     * Returns the sources the reviewer may review, separated by commas. A right
-     * without a source counts for all sources that are licensed for everybody.
+     * Returns the sources the reviewer may review, and whether this is possible
+     * without a second person. The right confirm without a source counts for all
+     * sources that are licensed for everybody, confirmOwn without a source for all
+     * sources that are licensed for the reviewer.
      */
-    private String sources(String area) throws SQLException {
+    private Map<Long, Boolean> sources(String area) throws SQLException {
         LocalDate today = now().toLocalDate();
-        return this.select("""
-                SELECT DISTINCT d.pkDataSourceID FROM fimalib_static.tblDataSources d
+        Map<Long, Boolean> sources = new HashMap<>();
+        this.select("""
+                SELECT d.pkDataSourceID, max(r.fldAction = 'confirmOwn') FROM fimalib_static.tblDataSources d
                 JOIN fimalib_static.tblLicenceSources s ON s.pkfkDataSourceID = d.pkDataSourceID
                 JOIN fimalib_static.tblLicences l ON l.pkLicenceID = s.pkfkLicenceID
                 JOIN fimalib_static.tblLicenceUsages x ON x.pkfkLicenceID = l.pkLicenceID AND x.pkUsage = 'display'
                 JOIN fimalib_user.tblUsers u ON u.pkUserID = ? AND u.fldUserKind = 'person' AND u.fldDeleted IS NULL
                 JOIN fimalib_user.tblUserGroups m ON m.pkfkUserID = u.pkUserID
-                JOIN fimalib_user.tblGroupRights r ON r.fkGroupID = m.pkfkGroupID AND r.fldArea = ? AND r.fldAction = 'confirm'
+                JOIN fimalib_user.tblGroupRights r ON r.fkGroupID = m.pkfkGroupID AND r.fldArea = ? AND r.fldAction IN ('confirm', 'confirmOwn')
                     AND r.fldMinQuality <= 2
                 WHERE d.fldActive AND l.fldStartDate <= ? AND (l.fldEndDate IS NULL OR l.fldEndDate >= ?)
-                  AND (r.fldDataSourceID = d.pkDataSourceID OR (r.fldDataSourceID IS NULL AND l.fldAllGroups))
+                  AND (r.fldDataSourceID = d.pkDataSourceID OR (r.fldDataSourceID IS NULL AND (l.fldAllGroups OR r.fldAction = 'confirmOwn')))
                   AND (l.fldAllGroups OR EXISTS (SELECT 1 FROM fimalib_static.tblLicenceGroups g
                       JOIN fimalib_user.tblUserGroups n ON n.pkfkGroupID = g.pkGroupID
-                      WHERE g.pkfkLicenceID = l.pkLicenceID AND n.pkfkUserID = u.pkUserID))""",
-                row -> row.getString(1), this.userId, area, today, today).stream().collect(Collectors.joining(","));
+                      WHERE g.pkfkLicenceID = l.pkLicenceID AND n.pkfkUserID = u.pkUserID))
+                GROUP BY d.pkDataSourceID""",
+                row -> sources.put(row.getLong(1), row.getBoolean(2)), this.userId, area, today, today);
+
+        return sources;
+    }
+
+    private static String join(Collection<Long> ids) {
+        return ids.stream().map(String::valueOf).collect(Collectors.joining(","));
     }
 
     /**
@@ -203,7 +216,7 @@ public final class ReviewStore {
     }
 
     private Map<ReviewObject, List<Entry>> readSeries(Collection<ReviewObject> objects) throws SQLException {
-        String ids = objects.stream().map(object -> String.valueOf(object.id())).collect(Collectors.joining(","));
+        String ids = join(objects.stream().map(ReviewObject::id).toList());
         Map<Long, List<Version>> versions = new HashMap<>();
         this.select("SELECT pkSeriesID, pkValueDate, pkVersion, fldValue, fldStatus, fldRecorded, fkRunID FROM fimalib_data.tblSeriesValues "
                 + "WHERE pkSeriesID IN (" + ids + ") ORDER BY pkSeriesID, pkValueDate, pkVersion DESC",
@@ -268,36 +281,40 @@ public final class ReviewStore {
         List<Entry> entries = new ArrayList<>();
         for (int i = 0; i < versions.size();) {
             Version version = versions.get(i);
-            int quality = quality(object, version, reviews);
+            Review review = review(object, version, reviews);
+            int quality = review == null ? Entry.SILVER : review.level;
             SortedMap<Double, Double> approved = null;
             for (i++; i < versions.size() && versions.get(i).date.equals(version.date); i++) {
-                if (approved == null && quality != Entry.GOLD && quality(object, versions.get(i), reviews) == Entry.GOLD) {
-                    approved = versions.get(i).values.isEmpty() ? null : versions.get(i).values;
+                if (approved == null && quality != Entry.GOLD) {
+                    Review earlier = review(object, versions.get(i), reviews);
+                    if (earlier != null && earlier.level == Entry.GOLD && !versions.get(i).values.isEmpty()) approved = versions.get(i).values;
                 }
             }
             Run run = this.run(version.runId);
             entries.add(new Entry(version.date, version.version, version.values, version.status, version.recorded, run.finished, run.recorder,
-                    quality, approved, null));
+                    quality, approved, review == null ? null : review.decision, null));
         }
 
         return entries;
     }
 
     /** The latest review after the recording counts, as for scripts. The reviews are ordered, the latest one comes first. */
-    private static int quality(ReviewObject object, Version version, List<Review> reviews) {
+    private static Review review(ReviewObject object, Version version, List<Review> reviews) {
         for (Review review : reviews) {
-            if (review.covers(object, version.date, version.recorded)) return review.level;
+            if (review.covers(object, version.date, version.recorded)) return review;
         }
 
-        return Entry.SILVER;
+        return null;
     }
 
     private Map<Long, List<Review>> readReviews(String area, String column, String ids) throws SQLException {
         Map<Long, List<Review>> reviews = new HashMap<>();
-        this.select("SELECT " + column + ", fldFromDate, fldToDate, fldLevel, fldReviewed, fkDataSourceID FROM fimalib_static.tblQualityReviews "
+        this.select("SELECT " + column + ", fldFromDate, fldToDate, fldLevel, fldReviewed, fkDataSourceID, fldReviewUserID, fldSoleDecision "
+                + "FROM fimalib_static.tblQualityReviews "
                 + "WHERE fldDataArea = ? AND " + column + " IN (" + ids + ") ORDER BY fldReviewed DESC, pkReviewID DESC",
                 row -> reviews.computeIfAbsent(row.getLong(1), id -> new ArrayList<>()).add(new Review(row.getObject(2, LocalDate.class),
-                        row.getObject(3, LocalDate.class), row.getInt(4), row.getObject(5, LocalDateTime.class), row.getObject(6, Long.class))),
+                        row.getObject(3, LocalDate.class), row.getInt(4), row.getObject(5, LocalDateTime.class), row.getObject(6, Long.class),
+                        new Entry.Decision(row.getLong(7), row.getBoolean(8)))),
                 area);
 
         return reviews;
@@ -381,7 +398,8 @@ public final class ReviewStore {
 
     /**
      * Withdraws earlier reviews, so that the values are silver again. Nobody can
-     * do this for own values that were marked as suspicious or rejected. Writes
+     * do this for own values that were marked as suspicious or rejected, except
+     * with the right confirmOwn. Writes
      * to the database.
      * 
      * @param comment (String) the reason
@@ -400,46 +418,50 @@ public final class ReviewStore {
     private Result review(Selection selection, LocalDate from, LocalDate to, int level, String comment, LocalDateTime seen,
             Predicate<Entry> wanted, boolean countFlagged) throws SQLException {
         this.checkNoImport();
-        int[] counts = new int[5];
+        int[] counts = new int[6];
         this.read(selection, (object, entries) -> {
             Entry first = null;
             Entry last = null;
+            boolean firstSole = false;
             for (Entry entry : entries) {
                 boolean inPeriod = (from == null || !entry.date().isBefore(from)) && (to == null || !entry.date().isAfter(to));
                 boolean chosen = inPeriod && wanted.test(entry);
-                if (inPeriod && countFlagged && entry.flagged()) counts[1]++;
-                if (chosen && level > entry.quality() && !entry.recorder().allowsApprovalBy(this.userId)) {
-                    counts[entry.recorder().userId() == null ? 3 : 2]++;
+                if (inPeriod && countFlagged && entry.flagged()) counts[2]++;
+                if (chosen && level > entry.quality() && !entry.allowsApprovalBy(this.userId, object)) {
+                    counts[entry.recorder().userId() == null ? 4 : 3]++;
                     chosen = false;
                 }
                 if (chosen && seen != null && (entry.visible() == null || entry.visible().isAfter(seen) || entry.recorded().isAfter(seen))) {
-                    counts[4]++;
+                    counts[5]++;
                     chosen = false;
                 }
+                boolean sole = level > entry.quality() && !entry.recorder().differsFrom(this.userId);
                 // The finding belongs to one value only
-                if (first != null && (!chosen || entry.finding() != null || last.finding() != null)) {
-                    this.insert(object, first, last, level, comment);
+                if (first != null && (!chosen || sole != firstSole || entry.finding() != null || last.finding() != null)) {
+                    this.insert(object, first, last, level, firstSole, comment);
                     first = null;
                 }
                 if (!chosen) continue;
 
                 counts[0]++;
+                if (sole) counts[1]++;
                 if (first == null) first = entry;
+                firstSole = sole;
                 last = entry;
             }
-            if (first != null) this.insert(object, first, last, level, comment);
+            if (first != null) this.insert(object, first, last, level, firstSole, comment);
         });
 
-        return new Result(counts[0], counts[1], counts[2], counts[3], counts[4]);
+        return new Result(counts[0], counts[1], counts[2], counts[3], counts[4], counts[5]);
     }
 
-    private void insert(ReviewObject object, Entry first, Entry last, int level, String comment) throws SQLException {
+    private void insert(ReviewObject object, Entry first, Entry last, int level, boolean sole, String comment) throws SQLException {
         String text = first.finding() == null ? comment : comment + " [" + first.finding() + "]";
         try (PreparedStatement statement = this.connection.prepareStatement("""
                 INSERT INTO fimalib_static.tblQualityReviews (fldDataArea, fkSeriesID, fkCurveID, fkDataSourceID, fldFromDate, fldToDate,
-                    fldLevel, fldReviewed, fldReviewUserID, fldComment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
+                    fldLevel, fldReviewed, fldReviewUserID, fldSoleDecision, fldComment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
             Object[] values = {object.curve() ? "curve" : "series", object.curve() ? null : object.id(), object.curve() ? object.id() : null,
-                object.sourceId(), first.date(), last.date(), level, now(), this.userId, text};
+                object.sourceId(), first.date(), last.date(), level, now(), this.userId, sole, text};
             for (int i = 0; i < values.length; i++) statement.setObject(i + 1, values[i]);
             statement.executeUpdate();
         }

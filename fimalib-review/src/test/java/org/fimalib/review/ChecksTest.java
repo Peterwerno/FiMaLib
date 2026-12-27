@@ -97,7 +97,7 @@ public class ChecksTest {
     public void testOtherCountries() {
         Map<ReviewObject, List<Entry>> countries = new LinkedHashMap<>();
         for (int i = 0; i < 25; i++) {
-            countries.put(new ReviewObject(false, i, "Debt", 1, "Source", 1L, "DEBT", "C" + i, "indicator", "yearly", "rate"),
+            countries.put(new ReviewObject(false, i, "Debt", 1, "Source", 1L, "DEBT", "C" + i, "indicator", "yearly", "rate", false),
                     new ArrayList<>(List.of(entry(0, i == 24 ? 12_200.0 : 0.4 + 0.01 * i, null))));
         }
         Checks.check(countries);
@@ -107,7 +107,7 @@ public class ChecksTest {
 
     @Test
     public void testCurveNamesTheTerm() {
-        ReviewObject curve = new ReviewObject(true, 1, "Curve", 1, "Source", null, null, null, "par", "daily", "rate");
+        ReviewObject curve = new ReviewObject(true, 1, "Curve", 1, "Source", null, null, null, "par", "daily", "rate", false);
         List<Entry> entries = new ArrayList<>();
         entries.add(entry(0, new TreeMap<>(Map.of(0.25, 0.03, 10.0, 0.04)), null));
         // A term that is new is no jump
@@ -131,7 +131,7 @@ public class ChecksTest {
     }
 
     private static ReviewObject object(String frequency, String unit, String indicator) {
-        return new ReviewObject(false, 1, "Series", 1, "Source", null, indicator, null, "close", frequency, unit);
+        return new ReviewObject(false, 1, "Series", 1, "Source", null, indicator, null, "close", frequency, unit, false);
     }
 
     private static List<Entry> check(ReviewObject object, double... values) {
@@ -148,6 +148,6 @@ public class ChecksTest {
 
     private static Entry entry(int day, SortedMap<Double, Double> values, SortedMap<Double, Double> approved) {
         LocalDateTime time = START.atStartOfDay();
-        return new Entry(START.plusDays(day), 1, values, "final", time, time, new Entry.Recorder(null, true), Entry.SILVER, approved, null);
+        return new Entry(START.plusDays(day), 1, values, "final", time, time, new Entry.Recorder(null, true), Entry.SILVER, approved, null, null);
     }
 }

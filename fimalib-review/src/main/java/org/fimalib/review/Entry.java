@@ -33,12 +33,13 @@ import java.util.SortedMap;
  * @param recorder who recorded it
  * @param quality 0 = rejected, 1 = suspicious, 2 = silver, 3 = gold
  * @param approved the latest gold version if this one is not gold, or null
+ * @param decision the review the quality comes from, or null
  * @param finding why the value is conspicuous, or null
  * 
  * @author Peter Werno
  */
 public record Entry(LocalDate date, int version, SortedMap<Double, Double> values, String status, LocalDateTime recorded,
-        LocalDateTime visible, Recorder recorder, int quality, SortedMap<Double, Double> approved, String finding) {
+        LocalDateTime visible, Recorder recorder, int quality, SortedMap<Double, Double> approved, Decision decision, String finding) {
     public static final int REJECTED = 0;
     public static final int SUSPICIOUS = 1;
     public static final int SILVER = 2;
@@ -55,10 +56,24 @@ public record Entry(LocalDate date, int version, SortedMap<Double, Double> value
     public record Recorder(Long userId, boolean automatic) {
         static final Recorder UNKNOWN = new Recorder(null, false);
 
-        /** Four eyes: nobody approves what this person or somebody unknown has recorded. */
-        boolean allowsApprovalBy(long reviewer) {
+        /** Four eyes: returns false for what the reviewer or somebody unknown has recorded. */
+        boolean differsFrom(long reviewer) {
             return this.automatic || (this.userId != null && this.userId != reviewer);
         }
+    }
+
+    /**
+     * Who has reviewed a value.
+     * 
+     * @param sole true if there was no second person, because the reviewer has
+     * recorded the value or it is unknown who did
+     */
+    public record Decision(long userId, boolean sole) {
+    }
+
+    /** Returns true if this user may approve the value. */
+    boolean allowsApprovalBy(long reviewer, ReviewObject object) {
+        return object.sole() || this.recorder.differsFrom(reviewer);
     }
 
     boolean withdrawn() {
@@ -77,6 +92,6 @@ public record Entry(LocalDate date, int version, SortedMap<Double, Double> value
 
     Entry withFinding(String text) {
         return new Entry(this.date, this.version, this.values, this.status, this.recorded, this.visible, this.recorder, this.quality,
-                this.approved, text);
+                this.approved, this.decision, text);
     }
 }
