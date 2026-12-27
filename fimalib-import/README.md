@@ -17,6 +17,7 @@ Imports German and US government bonds, yield curves and economic indicators of 
 | `indicators` | World Bank | [GDP, inflation and 35 other indicators](#economic-indicators) of all countries, yearly since 1960 |
 | `eurostat` | Eurostat | [Government debt, deficit and monthly inflation](#debt-and-inflation-in-europe) of European countries |
 | `historydb <file>` | Own file | [Historical prices](#historical-prices) of the Berlin exchange from 1857 to 1872 |
+| `exchange-lists <file>` | Own file | [Prices of 1872](#price-lists-read-from-scans) that were read from scans |
 | `shares <file>` | Own file | List, prices, or dividends and splits of [shares, indices and futures](#own-share-data) |
 
 ## Usage
@@ -36,7 +37,7 @@ The indicators need schema 1.10.0 and do not depend on the other imports either.
 
 `eurostat` needs schema 1.12.0. Once a month is enough: consumer prices are published around the middle of the month, quarterly debt in January, April, July and October, yearly debt in April and October. `bund-index` is also run once a month, after the consumer prices were published. It needs schema 1.14.0 and completes the bonds of `bunds` and `bunds-history`, so run it after them.
 
-All commands except `us-auctions`, `shares` and `historydb` accept a file or an address instead of the default. `bund-prices` also reads the monthly files of the Bundesbank ("Kurse und Renditen börsennotierter Bundeswertpapiere"), which contain all days of a month.
+All commands except `us-auctions`, `shares`, `historydb` and `exchange-lists` accept a file or an address instead of the default. `bund-prices` also reads the monthly files of the Bundesbank ("Kurse und Renditen börsennotierter Bundeswertpapiere"), which contain all days of a month.
 
 For a file or address of your own, also set `FIMALIB_USER_ID` to your number in `tblUsers`. FiMaLib records who provided the values, because another person has to [approve](../fimalib-review/README.md) them, unless you have the right to do this alone.
 
@@ -187,6 +188,20 @@ The dump must not contain the accounts of the website, otherwise the import refu
 INSERT INTO fimalib_static.tblLicenceGroups (pkfkLicenceID, pkGroupID)
 SELECT pkLicenceID, 1 FROM fimalib_static.tblLicences WHERE fldLicenceName LIKE '%transcribed by hand, internal use'; -- 1 = number of the group
 ```
+
+### Price lists read from scans
+
+`exchange-lists` reads two CSV files with prices of 1872 that Claude read from the scans of the Berliner Börsen-Zeitung in ZEFYS, the newspaper portal of the Staatsbibliothek zu Berlin: the list of Berlin and the lists of other exchanges. Import `historydb` first. The heading decides which of the two a file is. Every raw record has the edition, the page, the printed text and the address of the scan.
+
+- **Source:** `Berliner Börsen-Zeitung, read from scans of the Staatsbibliothek zu Berlin (ZEFYS)`, so these prices never mix with those transcribed by hand.
+- **Shares** with a number of historydb get their prices at the same share. All others are new securities without issuer. The names of other exchanges are short, e.g. *Lombarden*, so a security of another exchange is a separate one, even if its name is the same.
+- **Bonds** have a name and prices only, no row in `tblBonds`. They cannot be valued.
+- **Close** is the last printed price of the day.
+- **Other times:** Only prices marked *Schluss* are `close`, those marked *Eröffnung* are `open`. All others have the measure `price`, and `tblSeries.fldSourceKey` has the time in the words of the newspaper, e.g. `Vorbörse` or `ohne Angabe`.
+- **Hard to read:** The value has the status `provisional`. If a later file has it as certain, there is a new version with the status `final`.
+- **Unit:** Most lists of other exchanges do not state one. Their series have no quotation, and `fldUnit` is `amount`. Scripts do not find them as prices of shares. Where the unit in Berlin was assumed, `tblRawResults.fldMessage` says so.
+- **Not converted:** prices for a later delivery. They are `skipped`.
+- **Access:** As above, but the name of the licence contains `read from scans`.
 
 ## Licences
 
