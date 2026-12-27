@@ -217,18 +217,19 @@ class ImportTest {
     @Order(6)
     void treasuryAuctions() throws Exception {
         String note = auction("cusip", "000000AA1", "security_type", "Note", "dated_date", "2026-08-31",
-                "first_int_payment_date", "2027-02-28", "maturity_date", "2028-08-31", "int_rate", "4.500000",
+                "first_int_payment_length", "Normal", "maturity_date", "2028-08-31", "int_rate", "4.500000",
                 "int_payment_frequency", "Semi-Annual", "high_yield", "4.5120");
         String bill = auction("cusip", "000000AA2", "security_type", "Bill", "maturity_date", "2026-12-03",
-                "high_investment_rate", "3.859000", "int_payment_frequency", "None");
+                "investment_rate", "3.859000", "int_payment_frequency", "None");
         String floater = auction("cusip", "000000AA3", "security_type", "Note", "dated_date", "2026-07-31",
-                "first_int_payment_date", "2026-10-31", "maturity_date", "2028-07-31", "spread", "0.0500",
+                "first_int_payment_length", "Long", "maturity_date", "2028-07-31", "spread", "0.0500",
                 "int_payment_frequency", "Quarterly", "floating_rate", "Yes");
         String linker = auction("cusip", "000000AA4", "security_type", "Bond", "dated_date", "2026-08-15",
                 "original_dated_date", "2026-02-15", "maturity_date", "2056-02-15", "int_rate", "2.375000",
-                "int_payment_frequency", "Semi-Annual", "reopening", "Yes", "inflation_index_security", "Yes",
-                "ref_cpi_on_dated_date", "324.088000", "high_yield", "2.9730");
-        String open = auction("cusip", "000000AA5", "security_type", "Bill", "total_accepted", "null");
+                "int_payment_frequency", "Semi-Annual", "reopening", "Yes", "inflation_protected", "Yes",
+                "ref_cpi_on_orig_dated_date", "324.088000", "high_yield", "2.9730");
+        String open = auction("cusip", "000000AA5", "security_type", "Bill",
+                "grand_total_par_awarded", "null");
         byte[] file = ("{\"data\":[" + String.join(",", note, bill, floater, linker, open)
                 + "],\"meta\":{\"total-pages\":1}}").getBytes(StandardCharsets.UTF_8);
         assertEquals(1, TreasuryAuctions.pages(file));
@@ -242,6 +243,12 @@ class ImportTest {
                 SELECT concat(pkStartDate, ' ', round(fldIndexBase, 3)) FROM fimalib_static.tblLegPeriods
                 JOIN fimalib_static.tblInstrumentCodes ON fkInstrumentID = pkfkInstrumentID
                 WHERE fldCode = '000000AA4'"""));
+        // The next payment day after the start, and the one after that for a long first period
+        assertEquals("000000AA1 2027-02-28, 000000AA3 2027-01-31", text("""
+                SELECT group_concat(fldCode, ' ', fldFirstPayment ORDER BY fldCode SEPARATOR ', ')
+                FROM fimalib_static.tblLegs
+                JOIN fimalib_static.tblInstrumentCodes ON fkInstrumentID = pkfkInstrumentID
+                WHERE fldCode LIKE '000000AA%' AND fldFirstPayment IS NOT NULL"""));
         assertEquals(Map.of("unchanged", 4, "skipped", 1), imports.run(new TreasuryAuctions(), "us", file));
     }
 
@@ -1012,9 +1019,9 @@ class ImportTest {
 
     /** Returns an auction as the API sends it. */
     private static String auction(String... values) {
-        Map<String, String> fields = new java.util.TreeMap<>(Map.of("auction_date", "2026-08-25",
+        Map<String, String> fields = new java.util.TreeMap<>(Map.of("comp_auction_close_date", "2026-08-25",
                 "issue_date", "2026-08-31", "maturity_date", "2027-01-01", "high_price", "99.047028",
-                "price_per100", "99.047028", "total_accepted", "1000", "total_tendered", "2000",
+                "grand_total_par_awarded", "1000", "grand_total_par_recog", "2000",
                 "int_rate", "null", "reopening", "No"));
         for (int i = 0; i < values.length; i += 2) {
             fields.put(values[i], values[i + 1]);

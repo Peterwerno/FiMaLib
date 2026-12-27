@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -36,16 +37,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 class TreasuryAuctions implements Source {
 
     static final String ADDRESS = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service"
-            + "/v1/accounting/od/auctions_query";
+            + "/v1/accounting/od/treasury_securities_auctions_v2";
 
-    /** The fields to request. The API provides more than 100. */
-    static final String FIELDS = "record_date,cusip,security_type,security_term,original_security_term,auction_date,"
-            + "issue_date,maturity_date,dated_date,original_issue_date,original_dated_date,first_int_payment_date,"
-            + "int_rate,int_payment_frequency,spread,floating_rate,inflation_index_security,cash_management_bill_cmb,"
-            + "callable,call_date,called_date,reopening,series,high_price,low_price,price_per100,avg_med_price,"
-            + "high_yield,high_discnt_rate,high_investment_rate,high_discnt_margin,total_accepted,total_tendered,"
-            + "offering_amt,min_to_issue,ref_cpi_on_dated_date,index_ratio_on_issue_date,original_cusip,"
-            + "announcemtd_cusip,corpus_cusip,first_int_period";
+    /** The fields to request. The API provides 181. */
+    static final String FIELDS = "record_date,cusip,security_type,security_term,original_security_term,"
+            + "comp_auction_close_date,issue_date,maturity_date,dated_date,original_issue_date,original_dated_date,"
+            + "first_int_payment_length,int_rate,int_payment_frequency,spread,floating_rate,inflation_protected,"
+            + "cash_management_bill,callable,eligible_call_date,called_date,reopening,series,high_price,low_price,"
+            + "avg_price,high_yield,high_rate,investment_rate,high_discnt_margin,grand_total_par_awarded,"
+            + "grand_total_par_recog,offering_amt,min_to_issue_amt,ref_cpi_on_orig_dated_date,"
+            + "index_ratio_on_issue_date,announcemtd_cusip,corpus_cusip";
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -103,27 +104,24 @@ class TreasuryAuctions implements Source {
 
     private static Outcome convertAuction(Auction auction, RawRecord record, Store store)
             throws ConversionException, SQLException {
-        BigDecimal amount = auction.number("total_accepted");
+        BigDecimal amount = auction.number("grand_total_par_awarded");
         BigDecimal lowestPrice = auction.number("high_price"); // the price of the highest accepted yield
         if (amount == null || lowestPrice == null) {
             return Outcome.skipped("No result: not published yet or auction cancelled");
         }
         // Average of multiple-price auctions, otherwise all bidders pay the same price.
-        BigDecimal price = auction.number("price_per100");
-        if (price == null) {
-            price = auction.number("avg_med_price");
-        }
+        BigDecimal price = auction.number("avg_price");
         if (price == null || price.signum() == 0) {
             price = lowestPrice;
         }
         BigDecimal yield = auction.percent("high_yield");
         if (yield == null) {
-            yield = auction.percent("high_investment_rate");
+            yield = auction.percent("investment_rate");
         }
         Bond bond = createBond(auction);
-        LocalDate auctionDate = auction.date("auction_date");
+        LocalDate auctionDate = auction.date("comp_auction_close_date");
         LocalDate issueDate = auction.date("issue_date");
-        BigDecimal bids = auction.number("total_tendered");
+        BigDecimal bids = auction.number("grand_total_par_recog");
         boolean changed = store.saveBond(bond, record.id());
         changed |= store.saveIssuance(store.findBond(bond.codeType, bond.code), "auction", auctionDate, issueDate,
                 amount, price, lowestPrice, yield, bids, record.id());
@@ -144,7 +142,7 @@ class TreasuryAuctions implements Source {
             // Unknown for some old securities whose first auction is not in the data.
             bond.issueDate = auction.optionalDate("original_issue_date");
         }
-        bond.denomination = auction.number("min_to_issue");
+        bond.denomination = auction.number("min_to_issue_amt");
         bond.useOfProceeds = "none";
         String type = auction.required("security_type");
         bond.convention = type.equals("Bill") ? "US_BILL" : "US_GOVT";
@@ -157,7 +155,6 @@ class TreasuryAuctions implements Source {
         }
         LocalDate original = auction.optionalDate("original_dated_date");
         bond.interestStart = original != null ? original : auction.date("dated_date");
-        bond.firstPayment = reopening ? null : auction.optionalDate("first_int_payment_date");
         bond.frequency = switch (auction.required("int_payment_frequency")) {
             case "Annual" -> 1;
             case "Semi-Annual" -> 2;
@@ -165,6 +162,7 @@ class TreasuryAuctions implements Source {
             default -> throw new ConversionException(
                     "Unknown payment frequency: " + auction.required("int_payment_frequency"));
         };
+        bond.firstPayment = reopening ? null : firstPayment(auction, bond);
         if (auction.flag("floating_rate")) {
             bond.kind = Bond.Kind.FLOATING;
             bond.spread = auction.percent("spread");
@@ -180,20 +178,47 @@ class TreasuryAuctions implements Source {
             throw new ConversionException("The coupon is missing");
         }
         bond.daycount = "ACT_ACT_ICMA";
-        boolean inflation = auction.flag("inflation_index_security");
+        boolean inflation = auction.flag("inflation_protected");
         bond.kind = inflation ? Bond.Kind.INFLATION : Bond.Kind.FIXED;
         if (inflation) {
             bond.reference = "CPI-U, U.S. city average, not seasonally adjusted";
-            bond.indexBase = auction.number("ref_cpi_on_dated_date");
+            bond.indexBase = auction.number("ref_cpi_on_orig_dated_date");
             bond.indexLag = 3;
         }
         if (auction.flag("callable")) {
-            bond.callDate = auction.date("call_date");
+            bond.callDate = auction.date("eligible_call_date");
             bond.callNoticeDays = 120;
         }
         bond.description = "US Treasury " + (inflation ? "Inflation-Protected " : "") + type + " "
                 + Values.plain(bond.rate.movePointRight(2)) + "% " + bond.maturity;
         return bond;
+    }
+
+    /**
+     * The API names only the length of the first interest period. The payments follow from the maturity:
+     * the first one is the next payment day after the start, or the one after that if the period is long.
+     */
+    private static LocalDate firstPayment(Auction auction, Bond bond) throws ConversionException {
+        String length = auction.text("first_int_payment_length");
+        if (length == null) {
+            return null;
+        }
+        if (!List.of("Normal", "Short", "Long").contains(length)) {
+            throw new ConversionException("Unknown length of the first interest period: " + length);
+        }
+        boolean endOfMonth = bond.maturity.getDayOfMonth() == bond.maturity.lengthOfMonth();
+        LocalDate next = null;
+        LocalDate second = null;
+        LocalDate day = bond.maturity;
+        for (int i = 1; day.isAfter(bond.interestStart); i++) {
+            second = next;
+            next = day;
+            day = bond.maturity.minusMonths(12L / bond.frequency * i);
+            if (endOfMonth) {
+                day = day.with(TemporalAdjusters.lastDayOfMonth());
+            }
+        }
+        return length.equals("Long") && second != null ? second : next;
     }
 
     /** An auction as sent by the API: all values are texts, missing values are the text null. */
