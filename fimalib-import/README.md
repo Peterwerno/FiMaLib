@@ -166,7 +166,7 @@ SELECT pkLicenceID, 1 FROM fimalib_static.tblLicences WHERE fldLicenceName = 'Ow
 
 ## Historical prices
 
-`historydb` reads a dump of the database of historydb.werno.com: prices from 1857 to 1872 that were transcribed by hand from the Berliner Börsen-Zeitung and from Saling, *Die Börsen-Papiere* (1870/71). It needs schema 1.15.0.
+`historydb` reads a dump of the database of historydb.werno.com: prices from 1857 to 1872 that were transcribed by hand from the Berliner Börsen-Zeitung and from Saling, *Die Börsen-Papiere* (1870/71). It needs schema 1.16.0.
 
 The dump must not contain the accounts of the website, otherwise the import refuses it. Create it without them, or remove them from an existing dump:
 
@@ -180,7 +180,7 @@ The dump must not contain the accounts of the website, otherwise the import refu
 - **Sources:** Every series has the publication as its source, and its exchange as the venue. Companies, shares and events have `historydb.werno.com, transcribed by hand`, because historydb has no publication for them.
 - **Dividends** are in percent of the nominal value. The date is that of the payment, the ex date is unknown. Interest for the current year, mostly 4%, was often paid on top of the price. Total returns can therefore not be calculated, use `returns="'price'"`.
 - **Currencies** were never checked at the source. Without one of its own, a share gets the default currency of its company.
-- **Countries** are not imported. Many issuers are not German, and states such as Prussia are not in `tblCountries`.
+- **Countries** follow from the seat of a company, see "Countries over time" in the README of `fimalib-db`. [`historydb-seats.csv`](src/main/resources/org/fimalib/imports/historydb-seats.csv) has the seats of 248 companies: 150 are `stated` by historydb, 98 were derived from a city in the name (`name`). The others, among them most railways, have no seat and therefore no country. A seat ends with the last prices on 31 December 1872, because later ones are not in the source. [`places.csv`](src/main/resources/org/fimalib/imports/places.csv) and [`place-histories.csv`](src/main/resources/org/fimalib/imports/place-histories.csv) have the countries of these places. They were compiled by hand from generally known dates and not compared with a source. Berlin after 4 June 1945, and most foreign places after July 1914, are not recorded. A place that already exists in the database is not changed.
 - **Not converted:** commodities, precious metals, exchange and interest rates, and prices for a later delivery. They are in the raw data and `skipped`.
 - **Access:** Nobody has access until an administrator adds a group to the licences, whose names end with `transcribed by hand, internal use`:
 

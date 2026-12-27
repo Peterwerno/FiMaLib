@@ -20,6 +20,7 @@ package org.fimalib.imports;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,9 +31,11 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -76,7 +79,7 @@ class ImportTest {
                 + script("schema-1.9.0.sql") + script("schema-1.10.0.sql")
                 + script("schema-1.11.0.sql") + script("schema-1.12.0.sql")
                 + script("schema-1.13.0.sql") + script("schema-1.14.0.sql")
-                + script("schema-1.15.0.sql");
+                + script("schema-1.15.0.sql") + script("schema-1.16.0.sql");
         try (Statement statement = connection.createStatement()) {
             for (String sql : script.replaceAll("(?m)^--.*$", "").split(";\\s*(\\n|$)")) {
                 if (!sql.isBlank()) {
@@ -843,7 +846,7 @@ class ImportTest {
     void historicalSharesAreQuotedInPercent() throws Exception {
         byte[] file = HISTORYDB.getBytes(StandardCharsets.UTF_8);
         // Failed: an event without date, high below low, a share of an unknown company
-        HistoryDb source = new HistoryDb(Map.of(3L, "Corrected"));
+        HistoryDb source = new HistoryDb(Map.of(3L, "Corrected"), Map.of(1L, new HistoryDb.Seat("KOELN", "stated")));
         Map<String, Integer> first = imports.run(source, "historydb", file);
         assertEquals(3, first.get("failed"), first::toString);
         assertEquals("""
@@ -875,10 +878,45 @@ class ImportTest {
                 JOIN fimalib_static.tblSectors p ON p.pkSectorID = s.fkParentSectorID
                 JOIN fimalib_static.tblLegalEntities l ON l.pkfkInstrumentID = m.pkfkInstrumentID
                 JOIN fimalib_static.tblInstrumentNames n ON n.fkInstrumentID = m.pkfkInstrumentID"""));
+        assertEquals("Köln stated GERMAN_REICH laterTerritory 1847-01-01 1870-12-31, "
+                + "Köln stated GERMAN_REICH regular 1871-01-01 1872-12-31", text("""
+                SELECT group_concat(concat_ws(' ', p.fldDescription, v.fldBasis, c.fldCountryCode, v.fldStatus,
+                    v.fldStartDate, v.fldEndDate) ORDER BY v.fldStartDate SEPARATOR ', ')
+                FROM fimalib_static.vwEntityCountries v
+                JOIN fimalib_static.tblInstruments p ON p.pkInstrumentID = v.fkPlaceID
+                JOIN fimalib_static.tblCountries c ON c.pkfkInstrumentID = v.fkCountryID"""));
 
         Map<String, Integer> second = imports.run(source, "historydb", file);
         assertEquals(Map.of("failed", 3, "skipped", first.get("skipped"),
                 "unchanged", first.get("converted")), second);
+    }
+
+    /** Every shipped seat has a place, whose periods fit to the countries of the database. */
+    @Test
+    @Order(22)
+    void shippedPlacesFitToTheCountries() throws SQLException {
+        Map<String, String> places = HistoryDb.readResource("places.csv").stream()
+                .collect(Collectors.toMap(cells -> cells.get(0), cells -> cells.get(2)));
+        List<List<String>> histories = HistoryDb.readResource("place-histories.csv");
+        assertEquals(new TreeSet<>(places.keySet()), HistoryDb.readSeats().values().stream().map(HistoryDb.Seat::place)
+                .collect(Collectors.toCollection(TreeSet::new)));
+        assertEquals(new TreeSet<>(places.values()), histories.stream().map(cells -> cells.get(0))
+                .collect(Collectors.toCollection(TreeSet::new)));
+        String history = "";
+        LocalDate end = null;
+        for (List<String> cells : histories) {
+            LocalDate start = LocalDate.parse(cells.get(1));
+            if (cells.get(0).equals(history)) {
+                assertTrue(end != null && start.isAfter(end), () -> "Overlap: " + cells);
+            }
+            history = cells.get(0);
+            end = cells.get(2).isEmpty() ? null : LocalDate.parse(cells.get(2));
+            assertEquals(1L, database.number("""
+                    SELECT count(*) FROM fimalib_static.tblCountries WHERE fldCountryCode = ?
+                    AND if(? = 'laterTerritory', ? < fldExistsFrom, ifnull(fldExistsFrom, '1000-01-01') <= ?
+                        AND ifnull(fldExistsTo, '9999-12-31') >= ?)""", cells.get(3), cells.get(4), end, start,
+                    end == null ? LocalDate.of(9999, 12, 31) : end), cells::toString);
+        }
     }
 
     private static String historicalPrices(String share) throws SQLException {
