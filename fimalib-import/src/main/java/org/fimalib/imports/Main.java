@@ -150,8 +150,8 @@ public final class Main {
             throws IOException, InterruptedException, SQLException {
         int pages = 1;
         for (int page = 1; page <= pages; page++) {
-            String address = TreasuryAuctions.ADDRESS + "?filter=auction_date:gte:" + from
-                    + "&sort=auction_date,cusip&page%5Bsize%5D=5000&page%5Bnumber%5D=" + page
+            String address = TreasuryAuctions.ADDRESS + "?filter=comp_auction_close_date:gte:" + from
+                    + "&sort=comp_auction_close_date,cusip&page%5Bsize%5D=5000&page%5Bnumber%5D=" + page
                     + "&fields=" + TreasuryAuctions.FIELDS;
             byte[] file = read(address);
             pages = TreasuryAuctions.pages(file);
