@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs a group of imports. Prints only problems, so that cron sends a mail only if there is one.
-#   run.sh daily | prices | weekly | monthly
+#   run.sh daily | prices | weekly | monthly | charts
 set -uo pipefail
 umask 077
 BASE=$(cd "$(dirname "$0")" && pwd)
@@ -44,6 +44,21 @@ import() {
   echo "$count" > "$FAILED/$command"
 }
 
+# Writes the values of the charts for the website, if 'setup.sh charts' has created the directory.
+# If this fails, the last file stays and the website shows its values.
+charts() {
+  local directory=$BASE/../public_html/data output
+  [ -d "$directory" ] || return 0
+  if output=$(cd "$BASE" && timeout 10m "$BASE/java/current/bin/java" -Xmx512m -Djava.io.tmpdir="$BASE/tmp" \
+      -cp "$BASE/lib/*" org.fimalib.marketdata.ChartExport "$directory/charts.json" 2>&1); then
+    printf '%s charts\n%s\n' "$(date '+%F %T')" "$output" >> "$LOG"
+  else
+    printf '%s\n' "$output" >> "$LOG"
+    problem "The charts of the website were not updated:"
+    grep -vE '^[[:space:]]+(at|\.\.\.) ' <<< "$output" | tail -n 5 | cut -c1-500
+  fi
+}
+
 query() { MYSQL_PWD=$FIMALIB_DB_PASSWORD mariadb -u "$FIMALIB_DB_USER" -N -B -e "$1"; }
 
 LATEST_CURVES="SELECT i.fldDescription, max(s.fldCurveDate) FROM fimalib_data.tblCurveSnapshots s
@@ -81,6 +96,7 @@ case $GROUP in
     import bund-curve
     import ecb-curves
     import us-curve
+    charts
     fresh 7 "$LATEST_CURVES"
     fresh 7 "$LATEST_PRICES"
     ;;
@@ -96,6 +112,7 @@ case $GROUP in
   monthly)
     import bund-index
     import eurostat
+    charts
     import indicators
     bash "$BASE/fetch-java.sh" >> "$LOG" 2>&1 || problem "Java was not updated, the present version stays in use"
     # Once a month a mail without a problem, so that a missing mail is noticed.
@@ -105,8 +122,11 @@ case $GROUP in
     "$BASE/java/current/bin/java" -version 2>&1 | head -1
     du -sh "$BASE/archive" | cut -f1 | sed 's/^/Size of the archive: /'
     ;;
+  charts)
+    charts
+    ;;
   *)
-    echo "Usage: run.sh daily | prices | weekly | monthly"
+    echo "Usage: run.sh daily | prices | weekly | monthly | charts"
     exit 2
     ;;
 esac

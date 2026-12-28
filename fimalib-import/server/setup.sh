@@ -5,6 +5,7 @@
 #   setup.sh database          backs up the databases, creates the account for the imports
 #   setup.sh test              runs the daily imports once
 #   setup.sh schedule <mail>   runs them regularly and sends problems to this address
+#   setup.sh charts            writes the values of the charts for the website after each import
 #   setup.sh stop              ends the regular imports, nothing is deleted
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -116,12 +117,23 @@ CRON
   echo "A test mail was sent to $MAIL. If it does not arrive, look at the spam folder."
   echo "DONE: schedule"
   ;;
+charts)
+  installed; connected
+  [ -d "$HOME_DIR/public_html" ] || end "There is no directory $HOME_DIR/public_html."
+  install -d -m 755 -o "$OWNER" -g "$GROUP" "$HOME_DIR/public_html/data"
+  FILE=$HOME_DIR/public_html/data/charts.json
+  LINES=$(cat "$BASE"/log/*.log 2> /dev/null | wc -l)
+  as_owner bash "$BASE/run.sh" charts
+  [ -s "$FILE" ] && [ -n "$(find "$FILE" -mmin -2)" ] || end "The file $FILE was not written."
+  cat "$BASE"/log/*.log | tail -n +$((LINES + 1))
+  echo "DONE: charts, $FILE"
+  ;;
 stop)
   { crontab -u "$OWNER" -l 2> /dev/null | sed '/^# FiMaLib imports begin/,/^# FiMaLib imports end/d' || true; } | crontab -u "$OWNER" -
   echo "DONE: no regular imports any more"
   ;;
 *)
-  sed -n '2,8p' "$HERE/setup.sh" | cut -c3-
+  sed -n '2,9p' "$HERE/setup.sh" | cut -c3-
   exit 2
   ;;
 esac

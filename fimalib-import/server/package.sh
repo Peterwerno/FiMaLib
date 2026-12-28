@@ -8,6 +8,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf -- "$WORK"' EXIT
 mkdir -p "$WORK/fimalib-import/lib"
 cp ../target/fimalib-import-*.jar ../target/lib/*.jar "$WORK/fimalib-import/lib/"
+cp ../../fimalib-marketdata/target/fimalib-marketdata-*.jar ../../fimalib-marketdata/target/lib/*.jar "$WORK/fimalib-import/lib/"
 cp setup.sh run.sh fetch-java.sh "$WORK/fimalib-import/"
 for file in $(ls ../../fimalib-db/src/main/resources/org/fimalib/db/roles-*.sql | sort -V); do
   sed 's/^CREATE ROLE fimalib_app;/CREATE ROLE IF NOT EXISTS fimalib_app;/' "$file"

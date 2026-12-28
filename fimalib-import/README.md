@@ -59,6 +59,7 @@ Then as root on the server, in the unpacked directory:
 | `bash setup.sh database` | Backs up the databases to `/root` and creates the account `fimalib_import` with the role `fimalib_app`. Its password is only in `import/database.conf` |
 | `bash setup.sh test` | Runs the daily imports once |
 | `bash setup.sh schedule <mail>` | Adds the times to the crontab of the user and sends a test mail |
+| `bash setup.sh charts` | Writes `public_html/data/charts.json` with the values of the charts on the website, from then on after each daily import and after `eurostat` |
 | `bash setup.sh stop` | Ends the regular imports, deletes nothing |
 
 | When | Imports |
@@ -69,6 +70,7 @@ Then as root on the server, in the unpacked directory:
 | 25th of the month, 10:00 | `bund-index`, `eurostat`, `indicators`, update of Java, report by mail |
 
 - **Mails** are sent if an import has failed three times within 20 minutes, if more records could not be imported than last time, or if a source has nothing new for 7 days (US auctions: 21 days). The monthly report always comes. If it is missing, mails or imports do not work.
+- **Charts:** The website reads the file and has no access to the database. It contains only sources that everybody may publish on a website according to `tblLicenceUsages`. If the update fails, the last file stays and a mail is sent. `ChartExport` in `fimalib-marketdata` writes it.
 - **Logs** are in `import/log`, one file for each month. The original files are in `import/archive`.
 - **Missed days:** Only `bund-prices` cannot be repeated later. Import the monthly file of the Bundesbank instead.
 - The databases are not backed up regularly.
